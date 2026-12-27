@@ -1,0 +1,5 @@
+[
+  {"input":"sleeve_high.obj","mode":"mesh","topology":"quads","reduce":true,"faces":192,"formats":["obj","glb"]},
+  {"input":"sphere_high.obj","mode":"mesh","topology":"quads","reduce":true,"faces":144,"formats":["obj"]},
+  {"input":"primate_head_high.obj","mode":"audit","max_triangles":120000}
+]

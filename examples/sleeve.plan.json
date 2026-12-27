@@ -1,0 +1,10 @@
+{
+  "symmetry": "none",
+  "build_steps": [
+    {"step": 1, "region": "筒壁", "move": "add_contour", "where": "下口内侧", "n_verts": 24},
+    {"step": 2, "region": "筒壁", "move": "add_contour", "where": "中段", "n_verts": 24},
+    {"step": 3, "region": "筒壁", "move": "bridge_chains", "notes": "下口到中段插 3 圈，保留下口"},
+    {"step": 4, "region": "筒壁", "move": "add_contour", "where": "上口内侧", "n_verts": 24},
+    {"step": 5, "region": "筒壁", "move": "bridge_chains", "notes": "中段到上口插 3 圈，保留上口偏心"}
+  ]
+}

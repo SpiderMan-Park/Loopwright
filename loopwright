@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: MIT
+exec python3 -B -X utf8 "$(dirname "$0")/.agents/skills/loopwright/scripts/rt.py" "$@"

@@ -1,0 +1,7 @@
+{
+  "max_triangles": 40000,
+  "max_materials": 8,
+  "max_influences": 4,
+  "require_uv": true,
+  "require_rig": true
+}

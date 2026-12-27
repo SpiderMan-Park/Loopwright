@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.env
+.bridge-key
+.session.lock
+runs/
+.venv/
+.DS_Store
+.env.*
+!.env.example
+.agents/skills/loopwright/models/
+.agents/skills/loopwright/tools/
+Thumbs.db

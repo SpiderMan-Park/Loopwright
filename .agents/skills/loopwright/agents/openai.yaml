@@ -1,0 +1,7 @@
+interface:
+  display_name: "Loopwright · 角色建模"
+  short_description: "用 Blender 做原创角色、三视图建形与已有模型编辑，按需控制面数和减面"
+  default_prompt: "用 $loopwright 根据我的设定、三视图或现有文件制作可编辑角色。按要求控制三角面或四边面，默认不减面，输出模型与实测结果。"
+
+policy:
+  allow_implicit_invocation: true

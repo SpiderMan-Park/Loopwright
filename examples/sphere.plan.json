@@ -1,0 +1,12 @@
+{
+  "symmetry": "none",
+  "build_steps": [
+    {"step": 1, "region": "球身", "move": "add_contour", "where": "下纬圈", "n_verts": 16},
+    {"step": 2, "region": "球身", "move": "add_contour", "where": "上纬圈", "n_verts": 16},
+    {"step": 3, "region": "球身", "move": "bridge_chains", "notes": "两圈间插入 6 圈，形成 7 行"},
+    {"step": 4, "region": "下极", "move": "fill_chain", "notes": "16 点偶数边界，补 4 × 4 片"},
+    {"step": 5, "region": "下极", "move": "relax", "notes": "局部松弛下极，复查轮廓"},
+    {"step": 6, "region": "上极", "move": "fill_chain", "notes": "核对最后的 16 点边界再封口"},
+    {"step": 7, "region": "上极", "move": "relax", "notes": "局部松弛上极，复查全模"}
+  ]
+}
