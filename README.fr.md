@@ -55,6 +55,8 @@ Pour les photos prises de biais, suivez d’abord le [guide de préparation des 
 
 Conservez les photos originales comme références pour les mesures. Utilisez des vues distinctes pour l’ajustement et la vérification. Servez-vous de `calibrate` et `refine` pour ajuster un même modèle de tête à toutes les vues, de `retain` pour comparer les versions et de `occlusion` pour vérifier l’effet des vêtements sur les mesures. La détection automatique des points de repère du visage nécessite des [dépendances facultatives](requirements-face.txt) et un détecteur local. Consultez le [guide d’affinage](.agents/skills/loopwright/references/refinement.md).
 
+Pour un dessin ou une planche de vues, ajoutez `--face-pins examples/face-pins.json` à `create` ou `reference`. Remplacez les [mesures d’exemple](examples/face-pins.json) par les vôtres. Si les expressions varient selon les photos, indiquez le nom d’une caméra `fit` dans `primary_view` dans le fichier de configuration du visage. Les sourcils, les yeux, le nez et les lèvres sont évalués séparément. Les photos `check` servent uniquement au contrôle.
+
 ## Vérifier le résultat
 
 Ouvrez `result.json` dans le dossier de l’exécution. Examinez la sortie dans `output`, les vues rendues dans `views` et les éléments justificatifs dans `evidence`. Le statut `draft` indique qu’au moins un objectif reste à atteindre. Le statut `verified` signifie que les contrôles automatiques ont réussi. Le statut `accepted` exige qu’une vérification ait été consignée. Une exécution au statut `failed` n’a produit aucun modèle candidat valide.

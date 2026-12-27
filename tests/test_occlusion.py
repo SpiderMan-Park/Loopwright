@@ -25,6 +25,7 @@ def marks(engine, path, *args):
     i = int(path.stem[-2:])
     shift_mm = ([4., 1., 2.] if path.parent.name.startswith("step-") else [1., 3., 2.])[i]
     points[correspondence.GROUPS["jaw"], 0] += shift_mm * .128
+    points[33, 1] += shift_mm * .128
     return points
 
 
@@ -80,6 +81,9 @@ ob.data.materials.append(mat)
         self.assertEqual((result["size"], result["samples"]), (128, 1))
         front = result["views"]["Front"]
         self.assertEqual(front["groups"]["jaw"], {"full_mm": 4., "hidden_mm": 1., "delta_mm": -3.})
+        self.assertEqual(front["features"]["vectors_mm"]["right_eye_width"]["delta_mm"], -3.)
+        self.assertEqual(front["features"]["regions_mm"]["right_eye_corners"]["delta_mm"], -1.5)
+        self.assertLess(front["features"]["groups_mm"]["eyes"]["delta_mm"], 0.)
         self.assertEqual(result["views"]["Side"]["groups"]["jaw"]["delta_mm"], 2.)
         self.assertEqual(result["views"]["Top"]["role"], "check")
         with Image.open(front["full_render"]) as full, Image.open(front["hidden_render"]) as hidden:
@@ -100,6 +104,7 @@ ob.data.materials.append(mat)
         result = read(self.root / "missing" / "report.json")
         self.assertFalse(result["complete"])
         self.assertIsNone(result["views"]["Front"]["groups"]["jaw"]["delta_mm"])
+        self.assertIsNone(result["views"]["Front"]["features"]["vectors_mm"]["right_eye_width"]["delta_mm"])
         self.assertEqual(result["views"]["Side"]["groups"]["jaw"]["delta_mm"], 2.)
 
     def test_reject_protected_objects_wrong_detector_and_stale_targets(self):

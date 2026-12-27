@@ -26,6 +26,12 @@ description: Use for Blender character modeling from an original brief, front/si
 
 原创和三视图都要读[角色方法](references/character.md)。参数模板无法表达的角色，在任务目录生成独立 Blender 脚本，用工程几何模块或自定义截面和分件实现。脚本保存新的 BLEND，经 `edit` 审核和导出。禁止把模板的配色变化当作完成整个设计。
 
+## 人脸和五官
+
+- 原创建形或正交三视图时，按[正侧脸标记](references/character.md#可选的正侧脸标记点)将实测点传给 `create` 或 `reference` 的 `--face-pins`。分别量内外眼角、睑缘、眉峰、鼻翼、唇缘、额颧、下颌与耳廓。只提供量得到的完整组。区分 `face_fit.measured`、`clipped` 与 `estimated`。没有照片的原创只验造型约束。
+- 已有静态头模时，先保留原件并确认可动对象。多张照片表情不同时，在拟合前确定[主表情](references/refinement.md#指定主表情)，在 `face` 清单的 `primary_view` 填入该 `fit` 相机名。留出图只作复核。有自然不对称证据时不要开启镜像。
+- `refine` 后按 `feature_progress` 和每个角度的 `features` 对照眉、眼、鼻、嘴。核对 `source_consistency.vector_conflicts`，分清同一几何上的误差、表情冲突、遮挡和取景偏差。复查眼角倾斜、睑缘包覆、鼻翼转折与唇缝，需要核对眼神时用 `portrait --iris` 单独量虹膜与眼角的相对位移，再看原图。不得用平均值代替局部验收或把投影误差换算成身份相似率。
+
 ## 网格和保护项
 
 - 既有网格默认保留。`--topology triangles|quads` 控制面型，`--faces N` 为目标，`--face-tolerance P` 为百分比，`--face-limit N` 和 `--max-triangles N` 分别约束面数和三角形开销。目标默认精确，达不到要保留差异。

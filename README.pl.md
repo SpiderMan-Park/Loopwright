@@ -55,6 +55,8 @@ W przypadku zdjęć zrobionych pod kątem zacznij od [przygotowania widoków ort
 
 Zachowaj oryginalne zdjęcia jako punkt odniesienia dla pomiarów. Do dopasowania i do weryfikacji używaj oddzielnych zestawów widoków. Polecenia `calibrate` i `refine` służą do dopasowania jednego modelu głowy do wszystkich widoków, `retain` do porównania wersji, a `occlusion` do sprawdzenia, jak ubranie wpływa na pomiary. Automatyczne wykrywanie punktów charakterystycznych twarzy wymaga [opcjonalnych zależności](requirements-face.txt) i lokalnego detektora. Zobacz [wskazówki dotyczące dopracowania modelu](.agents/skills/loopwright/references/refinement.md).
 
+W przypadku projektu postaci lub rysunku w kilku rzutach dodaj `--face-pins examples/face-pins.json` do polecenia `create` lub `reference`. Zastąp [przykładowe pomiary](examples/face-pins.json) własnymi. Jeśli mimika na zdjęciach się różni, w polu `primary_view` konfiguracji twarzy podaj nazwę kamery `fit`. Brwi, oczy, nos i usta są oceniane oddzielnie. Zdjęcia `check` służą wyłącznie do weryfikacji.
+
 ## Sprawdź wynik
 
 Otwórz plik `result.json` w katalogu danego uruchomienia. Sprawdź wynik w polu `output`, wyrenderowane widoki w `views` i dane potwierdzające wynik w `evidence`. Status `draft` oznacza, że co najmniej jeden cel pozostaje nieosiągnięty. Status `verified` oznacza, że kontrole automatyczne zakończyły się pomyślnie. Status `accepted` wymaga udokumentowanego przeglądu. Status `failed` oznacza, że nie uzyskano żadnej poprawnej wersji modelu.

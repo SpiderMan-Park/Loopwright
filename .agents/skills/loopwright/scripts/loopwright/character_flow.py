@@ -32,10 +32,10 @@ def arguments(p, route):
         p.add_argument("--max-outline-error",type=float,default=convergence.DEFAULTS["max_outline_error"],
                        help="Maximum mean contour error / height in each view (default 0.002)")
         p.add_argument("--ortho",help="Directory reviewed after ortho normalization")
-        p.add_argument("--face-pins",help="JSON containing paired front and side head landmarks in pixels")
         p.add_argument("--side-view",choices=("left","right"),help="Blender view matching the side drawing")
         for key in VIEWS:
             p.add_argument("--"+key, help="Aligned full-body "+key+" reference")
+    p.add_argument("--face-pins",help="JSON containing paired front and side head landmarks in pixels")
     p.add_argument("--brief", required=route=="create", default="", help="Design brief retained for Codex review")
     p.add_argument("--height", type=float, default=1.75, help="Height in metres")
     p.add_argument("--build", choices=("slim","regular","broad"))
@@ -125,12 +125,12 @@ def request(a):
         if len(set(paths.values()))!=3 or any(not p.is_file() for p in paths.values()):
             raise ValueError("Supply three distinct files for --front, --side and --back")
         flow["images"] = {k:str(p) for k,p in paths.items()}
-        if a.face_pins:
-            from .workflow import parse_object
-            from .face_pins import solve
-            path=Path(a.face_pins).expanduser().resolve()
-            pins=parse_object(path.read_text(encoding="utf-8-sig"))
-            flow.update(pins_path=str(path),pins=pins,face_fit=solve(pins))
+    if a.face_pins:
+        from .workflow import parse_object
+        from .face_pins import solve
+        path=Path(a.face_pins).expanduser().resolve()
+        pins=parse_object(path.read_text(encoding="utf-8-sig"))
+        flow.update(pins_path=str(path),pins=pins,face_fit=solve(pins))
     brief = a.brief.strip()
     if a.cmd=="create" and not brief:
         raise ValueError("Provide a character brief")
@@ -196,6 +196,11 @@ def finish(task, folder, result, measure):
     flow=task["workflow"]
     summary={"route":flow["route"]}
     evidence=["handoff.json"]
+    if "face_fit" in flow:
+        summary["face_fit"]=flow["face_fit"]
+        if flow["face_fit"]["clipped"]:
+            summary["warnings"]=["超出基础脸型可调整范围，已限制幅度并需人工复核："+
+                                 "、".join(flow["face_fit"]["clipped"])]
     if measure:
         from .turnaround import compare, analyze
         matched=dict(VIEWS,side=flow["side_view"])
@@ -218,10 +223,7 @@ def finish(task, folder, result, measure):
         measure["rendered_profile"]=observed
         summary["correction"]=task["correction"]
         summary["fit"]=convergence.assess(measure,check,observed,flow["thresholds"])
-        if "face_fit" in flow:
-            summary["face_fit"]=flow["face_fit"]
-            if flow["face_fit"]["clipped"]:
-                check["warnings"].append("超出基础脸型可调整范围，已限制幅度并需人工复核："+"、".join(flow["face_fit"]["clipped"]))
+        check["warnings"].extend(summary.get("warnings",[]))
         for report in (measure,check):
             report["images"]=[Path(path).name for path in report["images"]]
             result["views"].extend(report["images"])
@@ -231,7 +233,7 @@ def finish(task, folder, result, measure):
         summary.update(confidence=measure["confidence"],profile=flow["spec"]["profile"],
                        mean_iou=check["mean_iou"],mean_outline_error=check["mean_outline_error"],
                        warnings=measure["warnings"]+check["warnings"])
-        result["notes"].extend(summary["warnings"])
+    result["notes"].extend(summary.get("warnings",[]))
     if "spec" in flow:
         result["notes"].append("参数化静态角色初稿。需复核设定、衣发、面部及遮挡区域，未验证绑定和动作。")
     result.update(workflow=summary,evidence=evidence)

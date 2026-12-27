@@ -12,8 +12,14 @@ STRATEGIES=("broad","damped","local","fine")
 
 def strategies_for(samples):
     from .correspondence import local_regions
-    # The original local step already covers the largest weighted fit residual.
-    return STRATEGIES+tuple("local:"+name for name in local_regions(samples)[1:])
+    regions=local_regions(samples)
+    coarse=STRATEGIES+tuple("local:"+name for name in regions[1:])
+    if "pins" in next(s for s in samples if s["role"]=="fit"):
+        return coarse
+    # Align the large forms first. Then separate neighbouring contours.
+    detail=tuple("contour:"+name for name in regions)
+    openings=tuple("opening:"+name for name in regions if name in ("eyes","mouth"))
+    return ("broad","contour","shape")+coarse[1:4]+detail+openings+coarse[4:]
 
 class UnmeasurableRender(ValueError):
     """A measured baseline exists, but the latest warp may have obscured the face."""
@@ -37,7 +43,7 @@ def validate(spec,base):
     if not isinstance(spec,dict):raise ValueError("Expected a JSON object")
     defaults=dict(mode="pins",size=640,samples=12,step_mm=2.,radius_mm=17.,max_total_mm=7.,
                   symmetry_x=False,mean_mm=1.5,region_mm=3.,topology="keep",faces=None)
-    extra=set(spec)-set(defaults)-{"objects","views","protect"}
+    extra=set(spec)-set(defaults)-{"objects","views","protect","primary_view"}
     if extra:raise ValueError("Unknown refinement fields: "+", ".join(sorted(extra)))
     p={**defaults,**spec}
     if p["mode"] not in ("face","pins") or p['topology'] not in ("quads","triangles","keep"):
@@ -107,6 +113,11 @@ def validate(spec,base):
         p["views"].append(v)
     if sum(1 for v in p['views'] if v["role"]=="fit")<2:
         raise ValueError("Provide two or more independent fitting views")
+    if "primary_view" in p:
+        name=p["primary_view"]
+        if (p["mode"]!="face" or not isinstance(name,str) or
+                name not in {v["camera"] for v in p["views"] if v["role"]=="fit"}):
+            raise ValueError("primary_view must name a fit camera in face mode")
     return p
 
 def signature(obj):
@@ -176,11 +187,15 @@ def evaluate(config,detector,folder,refs,raw,stored=None):
             continue
         scores,residual,seen=observe(v,cam,refs[key],pts)
         views[key]=dict(scores,role=v['role'],source_sha256=v['sha256'])
-        samples.append(dict(v,camera=cam,residual=residual,observed=seen))
+        primary=key==config.get("primary_view")
+        if primary:views[key]["primary"]=True
+        samples.append(dict(v,camera=cam,residual=residual,observed=seen,primary=primary))
         measured[key]=dict(target_px=refs[key],measured_px=pts,delta_mm=(1000*residual).round(6).tolist())
     if stored is None:dump(folder/'pins.json',measured)
-    return dict(views=views,fit=score(views,"fit"),check=None if missing_check else score(views,"check"),
-                counts=raw["counts"],peak_mm=raw["peak_mm"]),samples
+    result=dict(views=views,fit=score(views,"fit"),check=None if missing_check else score(views,"check"),
+                counts=raw["counts"],peak_mm=raw["peak_mm"])
+    if raw.get("precision_repairs"):result["precision_repairs"]=raw["precision_repairs"]
+    return result,samples
 
 def check_reason(choice,p):
     from .correspondence import within
@@ -194,10 +209,22 @@ def gain_floor(p):
 
 def improve(candidate,current,p,floor=None):
     from .correspondence import ranking,within
-    # Satisfying both training gates takes precedence over a smaller scalar loss.
+    # Preserve the main expression before considering a threshold crossing.
     if current is None:return True
     new=within(candidate,p["mean_mm"],p["region_mm"])
     old=within(current,p["mean_mm"],p["region_mm"])
+    if "features" in current:
+        before,after=current["features"],candidate["features"]
+        # A gain on a conflicting expression must not buy a worse overall fit
+        # or a worse main expression. Weights never change the measured errors.
+        if candidate["mean_mm"]>current["mean_mm"] or after["mean_mm"]>before["mean_mm"]:
+            return False
+        if "primary" in before:
+            a,b=before["primary"],after["primary"]
+            if b["features_mm"]>a["features_mm"] or b["mean_mm"]>a["mean_mm"]:
+                return False
+            if any(b["groups_mm"][k]>value for k,value in a["groups_mm"].items()):
+                return False
     if new!=old:return new
     return ranking(candidate)<ranking(current)-(gain_floor(p) if floor is None else floor)
 
@@ -310,7 +337,26 @@ def summarize(root,state,config):
     if (folder/"observations.json").is_file() and (folder/"pins.json").is_file():
         observed=read(folder/"observations.json")["views"]
         refs={k:row["target_px"] for k,row in read(folder/"pins.json").items()}
-        report["source_consistency"]=source_consistency(config["views"],observed,refs,config["region_mm"])
+        consistency=source_consistency(config["views"],observed,refs,config["region_mm"])
+        report["source_consistency"]=consistency
+        if reason=="stalled" and consistency.get("vector_conflicts"):
+            report["next_action"]=("Inspect the camera pairs in source_consistency.vectors for expression, "
+                                   "landmark drift or occlusion. Keep the measured conflicts. A single static "
+                                   "shape cannot meet those limits if these are fixed points.")
+    if "features" in best["fit"]:
+        from .face_features import CONTROLS
+        first=state["history"][0]
+        report["feature_progress"]=dict(
+            fit_initial_mm=first["fit"]["features"]["mean_mm"],
+            fit_retained_mm=best["fit"]["features"]["mean_mm"],
+            control_points=sum(map(len,CONTROLS.values())), scope="Calibrated projections, fit images only")
+        if "primary_view" in config:
+            name=config["primary_view"]
+            start=first["views"][name]["features"]["groups_mm"]
+            current=best["views"][name]["features"]["groups_mm"]
+            report["feature_progress"].update(primary_view=name, primary_groups={
+                key:dict(initial_mm=start[key],retained_mm=current[key],gain_mm=round(start[key]-current[key],6))
+                for key in start})
     return report
 def run(a):
     asset=Path(a.asset).resolve();spec=Path(a.spec).resolve();root=Path(a.output).resolve()

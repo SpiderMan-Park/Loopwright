@@ -176,10 +176,60 @@ class Portrait(unittest.TestCase):
         self.assertEqual(front["lengths"]["right_eye_width"], dict(source_mm=16., model_mm=13., delta_mm=-3.))
         self.assertEqual(front["lengths"]["lip_gap"], dict(source_mm=2., model_mm=3., delta_mm=1.))
         self.assertEqual(front["lengths"]["mouth_width"]["source_mm"], 40.)
+        self.assertEqual(front["vector_errors_mm"]["right_eye_width"], 3.)
+        self.assertIn("right_eye_width", front["over_vectors"])
+        self.assertIn("lip_gap", front["over_vectors"])
+        self.assertFalse(front["primary"])
         self.assertEqual(front["source_sha256"], digest(self.root / "Front.png"))
         self.assertIn("back_of_head", report["manual_review"])
         with self.assertRaisesRegex(ValueError, "new review"):
             review.run(self.args)
+
+    def test_optional_iris_separates_eye_translation_and_missing_evidence(self):
+        def with_iris(detector, path, *args, **kwargs):
+            self.assertTrue(kwargs["with_iris"])
+            result = marks(detector, path, *args)
+            is_render = path.name.startswith("view-")
+            scale = .128 if is_render else 1.
+            rings = []
+            for a,b in ((33,133),(362,263)):
+                center = (result[a] + result[b]) / 2
+                # Only the subject's left iris shifts. The right eye's corners
+                # already differ because marks() displaces its outer corner.
+                if is_render and a == 362:
+                    center[0] += 1.5 * scale
+                for u,v in ((0,0),(3,0),(0,-3),(-3,0),(0,3)):
+                    rings.append(center + np.array([u,v])*scale)
+            return np.vstack((result, rings))
+
+        self.args.iris = True
+        with patch.object(correspondence, "face_detector", return_value=contextlib.nullcontext()), \
+             patch.object(correspondence, "landmarks", side_effect=with_iris):
+            report = review.run(self.args)
+        self.assertEqual(report["original_scores"]["fit"], self.selected["best"]["fit"])
+        self.assertEqual(report["iris"]["unmeasured_views"], ["Top"])
+        self.assertEqual(report["iris"]["over_threshold_views"], ["Front", "Side"])
+        eyes = report["iris"]["views"]["Front"]["eyes"]
+        self.assertEqual(eyes["right"]["center_delta_mm"], [1.5, 0.])
+        self.assertEqual(eyes["right"]["relative_error_mm"], 0.)
+        self.assertEqual(eyes["left"]["relative_delta_mm"], [1.5, 0.])
+        self.assertEqual(eyes["left"]["apparent_diameter_delta_mm"], 0.)
+        self.assertNotIn(str(self.root), json.dumps(report))
+
+    def test_iris_incomplete_or_different_landmarks(self):
+        from loopwright.iris_review import compare
+        src = marks(None, self.root/"Front.png")
+        measured = dict(target_px=src, measured_px=src)
+        with self.assertRaisesRegex(ValueError, "rings"):
+            compare({}, {}, src, src, measured, 1.)
+        full = np.vstack((src, np.zeros((10, 2))))
+        changed = full.copy()
+        changed[33, 0] += .5
+        with self.assertRaisesRegex(ValueError, "no longer match"):
+            compare({}, {}, full, changed, measured, 1.)
+        missing = compare(dict(centre=[100,100], pixels_per_m=1000.),
+                          dict(size=200, span=.2), full, full, measured, 1.)
+        self.assertFalse(missing["left"]["measured"] or missing["right"]["measured"])
 
     def test_reject_tampered_orthographic_proofs_and_missing_face(self):
         for role, change in (("body", "asset"), ("head", "axis"), ("head", "selection"),

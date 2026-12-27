@@ -55,6 +55,8 @@ Si las fotos se tomaron en ángulo, sigue primero la [guía de preparación de v
 
 Conserva las fotos originales como referencia para las mediciones. Usa vistas distintas para el ajuste y la comprobación. Utiliza `calibrate` y `refine` para ajustar un mismo modelo de cabeza a todas las vistas, `retain` para comparar versiones y `occlusion` para comprobar cómo afecta la ropa a las mediciones. La detección automática de puntos de referencia faciales requiere [dependencias opcionales](requirements-face.txt) y un detector local. Consulta la [guía de ajuste fino](.agents/skills/loopwright/references/refinement.md).
 
+Para un diseño o una hoja de vistas, usa `--face-pins examples/face-pins.json` con `create` o `reference`. Sustituye las [medidas de ejemplo](examples/face-pins.json) por las tuyas. Si las fotos muestran expresiones distintas, indica el nombre de una cámara de tipo `fit` en `primary_view` en el archivo de configuración facial. Se evalúan por separado las cejas, los ojos, la nariz y los labios. Las fotos `check` se reservan para la verificación.
+
 ## Revisar el resultado
 
 Abre `result.json` en el directorio de la ejecución. Comprueba la salida en `output`, las vistas renderizadas en `views` y los datos que respaldan el resultado en `evidence`. El estado `draft` indica que aún queda algún objetivo por cumplir. `verified` significa que se han superado las comprobaciones automáticas. El estado `accepted` requiere que se haya registrado una revisión. Una ejecución con el estado `failed` no ha generado ningún candidato válido.

@@ -20,6 +20,7 @@ from PIL.PngImagePlugin import PngInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".agents" / "skills" / "loopwright" / "scripts"))
 from loopwright import correspondence as corr, refine
+from loopwright.face_features import CONTROLS
 from loopwright.config import find_blender
 from loopwright.session import parser
 from loopwright.store import digest, dump, read
@@ -95,22 +96,25 @@ class Calibration(unittest.TestCase):
         for i, axes in enumerate([[[1, 0, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, -1]],
                                   [[1, 0, 0], [0, -1, 0]]]):
             residual = np.zeros((468, 2))
-            for j, ids in enumerate(corr.GROUPS.values()):
+            for j, name in enumerate(corr.GROUPS):
+                ids = CONTROLS[name]
                 residual[ids, 0] = (.001 * j if i != 2 else 1000. * (6 - j))
             samples.append(dict(role="fit" if i < 2 else "check", residual=residual,
                                 camera=dict(axes=axes, location=[0, 0, 0]),
                                 observed=np.zeros_like(residual), weights={"jaw": 2.}))
         self.assertEqual(corr.local_regions(samples), ["jaw", "mouth", "cheeks", "nose", "eyes"])
         methods = refine.strategies_for(samples)
-        self.assertEqual(methods, refine.STRATEGIES + ("local:mouth", "local:cheeks", "local:nose", "local:eyes"))
+        self.assertEqual(methods, ("broad", "contour", "shape") + refine.STRATEGIES[1:] +
+                         ("contour:jaw", "contour:mouth", "contour:cheeks", "contour:nose", "contour:eyes",
+                          "opening:mouth", "opening:eyes", "local:mouth", "local:cheeks", "local:nose", "local:eyes"))
         for name in ("jaw", "mouth", "cheeks", "nose", "eyes"):
             method = "local" if name == "jaw" else "local:" + name
             proposal = corr.proposal(samples, method, .001, .01, True)
             self.assertEqual(proposal, corr.proposal(samples[:2], method, .001, .01, True))
-            self.assertEqual(len(proposal["points"]), 2 * len(corr.GROUPS[name]))
+            self.assertEqual(len(proposal["points"]), 2 * len(CONTROLS[name]))
             self.assertLessEqual(np.linalg.norm(proposal["offsets"], axis=1).max(), .0010000001)
-        samples[0]["residual"][corr.GROUPS["jaw"]] = 0.
-        samples[1]["residual"][corr.GROUPS["jaw"]] = 0.
+        samples[0]["residual"][CONTROLS["jaw"]] = 0.
+        samples[1]["residual"][CONTROLS["jaw"]] = 0.
         self.assertEqual(corr.local_regions(samples)[0], "mouth")
         self.assertNotIn("local:mouth", refine.strategies_for(samples))
 
@@ -456,6 +460,58 @@ class BlenderPins(unittest.TestCase):
         self.assertTrue(current["check_within_tolerance"])
         self.assertFalse(current["accepted"])
         self.assertEqual(self.invoke("--status"), current)
+
+    def test_tiny_quad_cap_precision_and_hard_rejections(self):
+        # Unit-step coordinates create a nonzero cap that rounds onto the
+        # quad's real diagonal. Its polygon area by itself is still positive.
+        self.blend("""
+import bpy, sys
+from pathlib import Path
+bpy.ops.wm.read_factory_settings(use_empty=True)
+r = 2.**-12
+y = .1875
+mesh = bpy.data.meshes.new("Rim")
+mesh.from_pydata([(.125,y,1.),(.125+r,y-2*r,1.),(.125+2*r,y,1.),
+                  (.125+r,y+2.**-26,1.)], [], [(0,1,2,3)])
+mesh.update()
+obj = bpy.data.objects.new("Rim", mesh)
+bpy.context.scene.collection.objects.link(obj)
+bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[-1])/"cap.blend"))
+""")
+        asset = self.root / "cap.blend"
+        before = digest(asset)
+        r = 2.**-12
+        y = .1875
+        p = [[.125,y,1.], [.125+r,y-2*r,1.], [.125+2*r,y,1.], [.125+r,y+2.**-26,1.]]
+        for mode in ("roundoff", "excessive", "protected"):
+            folder = self.out / mode
+            folder.mkdir(parents=True)
+            motion = [[r,0.,0.] for _ in p]
+            motion[3][1] = -2.**-26
+            if mode == "excessive":
+                motion[3][0] += 2.**-16
+            zones = []
+            if mode == "protected":
+                zones.append(dict(centre_m=p[0], radii_mm=[.01]*3, feather=.5))
+            field = dict(points=p, offsets=motion, radius=r*.1, kernel="wendland", limit_m=.001)
+            job = dict(mode="pins", objects=["Rim"], topology="quads", faces=1, save=True,
+                       views=[], fields=[field], protect=zones, step_mm=1., max_total_m=.001)
+            raw = refine.launch(asset, job, folder, 120)
+            if mode == "roundoff":
+                self.assertEqual(raw["precision_repairs"], {"Rim": 1})
+                self.assertEqual(raw["counts"]["quads"], 1)
+                self.blend("""
+import bpy
+mesh = bpy.data.objects["Rim"].data
+mesh.calc_loop_triangles()
+assert all(t.area > 0. for t in mesh.loop_triangles)
+assert mesh.vertices[3].co.y == .1875 + 2.**-26
+assert mesh.vertices[3].co.x == .125 + 2.*2.**-12
+""", str(folder/"model.blend"))
+            else:
+                self.assertEqual(raw["rejection"]["code"], "degenerate")
+                self.assertFalse((folder/"model.blend").exists())
+        self.assertEqual(digest(asset), before)
 
     def test_replay_clamps_after_each_field(self):
         spec = refine.validate(self.spec, self.root)

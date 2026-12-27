@@ -38,6 +38,33 @@ class Characters(unittest.TestCase):
             solve(dict(PINS,side=dict(PINS["side"],nose=[253,194])))
         self.assertTrue(solve(dict(PINS,side=dict(PINS["side"],nose=[325,288])))["clipped"])
 
+    def test_create_from_a_face_design(self):
+        with tempfile.TemporaryDirectory(prefix="lw-") as temp:
+            folder=Path(temp)
+            template=ROOT/"examples"/"face-pins.json"
+            data=read(template)
+            self.assertFalse(solve(data)["clipped"])
+            args=["create","--brief","short hair","--face-pins",template,"--output",folder/"main"]
+            plan=self.cmd(*args,"--plan")
+            self.assertFalse((folder/"main").exists())
+            self.assertEqual(plan["job"]["workflow"]["spec"]["face"],solve(data)["applied"])
+            self.cmd(*args)
+            result=progress(folder/"main")
+            self.assertEqual(result["status"],"verified")
+            self.assertFalse(result["accepted"])
+            self.assertTrue(result["readback"])
+            self.assertEqual(result["workflow"]["face_fit"],solve(data))
+            self.assertEqual(result["after"]["totals"]["quads"],result["after"]["totals"]["faces"])
+            self.assertTrue((Path(result["output"]).parent/"face_front.png").is_file())
+            # Clipping on a design must be visible without a body-reference phase.
+            data["front"]["eye_lower_l"][1]=data["front"]["eye_l"][1]+1
+            path=folder/"pins.json"
+            dump(path,data)
+            self.cmd("create","--brief","short hair","--face-pins",path,"--output",folder/"limited")
+            clipped=progress(folder/"limited")
+            self.assertIn("eye_lower_l",clipped["workflow"]["face_fit"]["clipped"])
+            self.assertTrue(any("eye_lower_l" in note for note in clipped["notes"]))
+
     def test_rebuild_then_recolor(self):
         with tempfile.TemporaryDirectory(prefix="lw-") as temp:
             work=Path(temp)

@@ -2,7 +2,7 @@
 """A parametric, static, fully clothed traveller in metres. Front is -Y, up is +Z."""
 from __future__ import annotations
 
-from math import cos, exp, pi, sin, tanh
+from math import ceil, cos, exp, pi, sin, tanh
 
 import bpy
 
@@ -12,7 +12,241 @@ else:
     from character_parts import Part, palette
 
 
-def _head(part, width, hair):
+def _section(stations, z):
+    """Monotone cubic interpolation keeps a smooth tangent at the template rings."""
+    def slope(left,right):
+        return 2*left*right/(left+right) if left*right>0 else 0.
+
+    for i,(a,b) in enumerate(zip(stations, stations[1:])):
+        if z <= b[0]:
+            span = b[0]-a[0]
+            t = (z-a[0])/span
+            p,q = stations[max(0,i-1)],stations[min(len(stations)-1,i+2)]
+            values = []
+            for j in range(1,len(a)):
+                delta = (b[j]-a[j])/span
+                u = slope((a[j]-p[j])/(a[0]-p[0]),delta) if p!=a else delta
+                v = slope((q[j]-b[j])/(q[0]-b[0]),delta) if q!=b else delta
+                values.append(a[j]+span*t*(delta*t*(3-2*t)+(1-t)*(u*(1-t)-v*t)))
+            return values
+    return stations[-1][1:]
+
+
+def _feature_skin(stations, pins, sx, sz, depth):
+    """Sample facial landmarks on the head itself, in the same coordinates as the overlays."""
+    def level(key, default=0.):
+        return .818 + sz*pins.get(key, default)
+
+    tip, lip = level("nose"), level("lip")
+    bridge = level("bridge_height", pins["eye"])
+    wing = tip-sz*pins.get("ala_drop", .016)
+    radius = sx*pins.get("ala_width", .125)/2
+    jaw = level("jaw_height", .2)
+    jaw_scale = sx*pins["jaw_width"]/(2*_section(stations,jaw)[0]) if "jaw_width" in pins else 1.
+
+    def jaw_radius(z):
+        t = (z-jaw)/(.818-jaw if z<jaw else .912-jaw)
+        return _section(stations,z)[0]*(1+(jaw_scale-1)*max(0.,1.-t*t)**2)
+
+    widths = [(level(key+"_height"),sx*pins[key+"_width"]/2)
+              for key in ("cheek","temple") if key+"_width" in pins]
+    if widths:
+        # Interpolate measured widths, not additive bumps which can displace the jaw
+        # or overshoot between observations. Blend into the original cranial vault.
+        high, radius_at_high = widths[-1]
+        start = max(.912,high)
+        scale = min(1.,radius_at_high/_section(stations,start)[0])
+        widths[:0] = [(jaw-.006,jaw_radius(jaw-.006)),(jaw,jaw_radius(jaw))]
+        last_pin = len(widths)-1
+        for z,rx,_,_ in stations:
+            if z > start+.006:
+                t = (z-start)/(stations[-1][0]-start)
+                widths.append((z,rx*(scale+(1-scale)*t*t)))
+        # Soften the slopes of the inherited vault only. Never average pin locations.
+        original = widths.copy()
+        for i in range(last_pin+1,len(widths)-1):
+            (a,u),(z,r),(b,v) = original[i-1:i+2]
+            widths[i] = z, .6*r+.4*(u+(v-u)*(z-a)/(b-a))
+
+    # Keep the observed profile levels and sample the face more densely than the crown.
+    levels = {tip, lip, bridge}
+    if "base_height" in pins:
+        levels.update((level("base_height"),level("chin_height")))
+    # Nearly coincident levels would produce arbitrarily thin strips.
+    for z in (jaw,*(row[0] for row in widths),wing,*(row[0] for row in stations)):
+        if all(abs(z-level) >= .0005 for level in levels):
+            levels.add(z)
+    rows = []
+    for z in sorted(levels):
+        if rows:
+            start = rows[-1]
+            steps = ceil((z-start)/(.0025 if z<=.912 else .006))
+            rows.extend(start+(z-start)*i/steps for i in range(1,steps))
+        rows.append(z)
+    refined = []
+    for z in rows:
+        _,ry,cy = _section(stations,z)
+        rx = _section(widths,z)[0] if widths and z>jaw else jaw_radius(z)
+        refined.append((z,rx,ry,cy))
+
+    # Convert the signed profile to relief relative to the undeformed center line.
+    profile = []
+    if "base_height" in pins:
+        _, ry, cy = _section(stations,bridge)
+        datum = cy-ry
+        for z,key,width in ((.818,None,.16),(level("chin_height"),"chin_depth",.16),
+                            (lip,"lip_depth",.13),(level("base_height"),"base_depth",.06),
+                            (tip,"projection",.046),(bridge,None,.04)):
+            _, ry, cy = _section(stations,z)
+            shift = cy-ry-datum+sz*pins[key]/depth if key else 0.
+            profile.append((z,shift,width*sx))
+
+    def relief(x,z):
+        if profile:
+            center = 0.
+            for (a,u,r),(b,v,s) in zip(profile,profile[1:]):
+                if a <= z <= b:
+                    t = (z-a)/(b-a)
+                    t = t*t*(3-2*t)
+                    center = (1-t)*u*exp(-(x/r)**2)+t*v*exp(-(x/s)**2)
+                    break
+        else:
+            center = (sz*pins["projection"]/depth*exp(-((z-tip)/.007)**2-(x/(sx*.047))**2)
+                      + .003*exp(-((z-(tip+bridge)/2)/.015)**2-(x/(sx*.038))**2))
+        # Wings merge into the nose and cheek without a separate shell.
+        wings = .0032*exp(-((z-wing)/.004)**2-((abs(x)/radius-.72)/.30)**2)
+        # Recess the orbit below the brow and bring the cheek forward. Fade at the
+        # nasal midline so neither adjustment moves signed profile observations.
+        suffix = "_l" if x<0 else "_r"
+        u = abs(x)/sx-pins["eye_gap"]/2
+        v = z-level("eye")-sz*pins.get("eye_offset"+suffix,0.)
+        orbit = (-.0028*exp(-(u/.114)**2-(v/.009)**2)
+                 + .0018*exp(-(u/.13)**2-((v-.014)/.007)**2)
+                 + .0022*exp(-((u-.032)/.12)**2-((v+.015)/.012)**2))
+        return center + (wings+orbit)*(1-exp(-(x/(.035*sx))**2))
+
+    return refined, relief
+
+
+def _feature_ears(head, face, pins, stations, h, d, sz, front):
+    """A shared side outline positions both ears, the conchae and their ornaments."""
+    mid = .818+sz*pins["ear_center"]
+    height = sz*pins["ear_height"]
+    y = front(0.,.818+sz*pins["ear_bridge_height"])+sz*pins["ear_depth"]
+    tilt = sz*pins["ear_tilt"]
+    thickness = .15*height*min(1.,h)
+
+    # Anchor at the side of the cranial section. The free lobe does not inherit a
+    # sharp turn at the jaw. Rings run from the back over the helix into the bowl.
+    rx,ry,cy = _section(stations,mid)
+    root = h*rx*(1-min(.88,abs(y/d-cy)/ry)**(2/.86))**.43
+    for side in (-1,1):
+        rings = []
+        for radius,offset in ((.22,-.78),(.66,-.64),(.91,-.32),(1.,.15),(.96,.72),
+                              (.86,1.04),(.75,.94),(.67,.66),(.56,.82),(.42,.55),
+                              (.29,.30),(.14,.24)):
+            ring = []
+            for j in range(24):
+                a = side*2*pi*j/24
+                u,v = radius*cos(a),radius*sin(a)
+                x = root+thickness*(offset+.6*u+.32*v-.36*v*v)
+                back = y+.5*tilt*v+height*(.215*u*(1+.16*v)-.04*(1-radius**2))
+                ring.append((side*x,back,mid+.5*height*v))
+            rings.append(ring)
+        head.grid("Skin",rings)
+        face.gem("Trim",side*(root-.09*thickness),y-.42*tilt-.026*height,mid-.5*height,
+                 .48*thickness,.071*height,.092*height)
+
+
+def _feature_mesh(face, pins, h, sx, sz, front, disk):
+    """Closed quad strips for lids, brows and vermilion, all sampled against the skin."""
+    def strip(color, rows, depth):
+        # Similar ellipses in parallel X planes give planar trapezoids, even where
+        # the lid turns sharply or the lip tapers to a corner.
+        aspect = depth/max(row[2] for row in rows)
+        rings = []
+        for x,z,r,lift in sorted(rows):
+            ring = []
+            y = front(x,z)-lift
+            for i in range(12):
+                a = 2*pi*i/12
+                ring.append((h*x,y+r*aspect*cos(a),z+r*sin(a)))
+            rings.append(ring)
+        face.grid(color,rings)
+
+    for side, suffix in ((-1,"_l"),(1,"_r")):
+        def get(key, default):
+            return pins.get(key+suffix,default)
+
+        x = side*sx*pins["eye_gap"]/2
+        z = .818+sz*(pins["eye"]+get("eye_offset",0.))
+        up, down = sz*get("eye_upper",.055), sz*get("eye_lower",.05)
+        inner, outer = sx*get("eye_inner",.095), sx*get("eye_outer",.105)
+
+        def aperture(u,v):
+            inside = side*u < 0
+            rise = get("eye_inner_rise",-.009) if inside else get("eye_outer_rise",.012)
+            return (x+u*(inner if inside else outer),
+                    z+sz*rise*u*u+v*(up if v>0 else down))
+
+        disk("Sclera",x,z,1.,1.,.00145,shape=aperture)
+        for upper in (True,False):
+            lid, edge = [], []
+            for i in range(21):
+                a = pi*i/20
+                t = sin(a)
+                u,v = aperture(cos(a),(1 if upper else -1)*t*(1-.37*cos(a)**2))
+                r = .00017+t*(.00115 if upper else .0007)
+                lid.append((u,v+(r if upper else -r),r,.00107))
+                edge.append((u,v,.00012+t*(.00067 if upper else .00018),.00195))
+            strip("Skin",lid,.00077)
+            strip("Ink" if upper else "Lip",edge,.00024)
+
+        # A shared horizontal gaze offset moves the iris stack alone. Lids,
+        # corners, brows and the orbital relief stay in the socket frame.
+        pupil = x+sx*pins.get("pupil_shift",0.)
+        r = min(.028*sz, .92*min(up,down), .72*h*min(inner,outer))
+        disk("Iris",pupil,z,r/h,r,.0022,roundness=0.)
+        disk("Sea",pupil,z-.22*r,.77*r/h,.67*r,.00265,roundness=0.)
+        disk("Ink",pupil,z,.56*r/h,.56*r,.0031,roundness=0.)
+        disk("Light",pupil-.32*r/h,z+.39*r,.22*r/h,.22*r,.0036,roundness=0.)
+
+        brow = [(x+side*sx*get("brow_"+key+"_x",dx), z+sz*get("brow_"+key+"_rise",dz))
+                for key,dx,dz in (("inner",-.082,.103),("arch",.029,.133),("outer",.119,.108))]
+        rows = []
+        for i in range(17):
+            k = 0 if i<8 else 1
+            (a,b),(c,d) = brow[k:k+2]
+            t = i/8-k
+            v = b+(d-b)*(.5-.5*cos(pi*t))
+            radius = .00017+.0014*sin(pi*i/16)**.65*(1.3-i/20)
+            rows.append((a+t*(c-a),v,radius,.00115))
+        strip("Hair",rows,.00045)
+
+        wing = sx*pins.get("ala_width",.125)/2
+        base = .818+sz*(pins["nose"]-pins.get("ala_drop",.016))
+        strip("Lip",[(side*wing*u, base+dz,r,.0006) for u,dz,r in
+                     ((.26,-.0006,.00013),(.46,-.00085,.00052),(.62,-.0006,.00046),(.78,0,.00012))],.0002)
+
+    upper, lower, seam = [], [], []
+    for i in range(33):
+        t = i/16-1
+        x = t*sx*pins["lip_width"]/2
+        corner = pins.get("lip_rise_l" if t<0 else "lip_rise_r",.008)
+        z = .818+sz*(pins["lip"]+corner*t*t)
+        taper = (1-t*t)**.72
+        bow = 1+.23*(t/.28)**2*exp(1-(t/.28)**2)
+        for sign, rows, thickness in ((1,upper,bow*pins.get("lip_upper",.016)),
+                                      (-1,lower,pins.get("lip_lower",.022))):
+            r = max(.00012, sz*thickness*taper/2)
+            rows.append((x,z+sign*r,r,.00039+.00054*taper))
+        seam.append((x,z,.0001+.00016*taper,.0007+.00062*taper))
+    strip("Lip",upper,.00136)
+    strip("Lip",lower,.00136)
+    strip("Ink",seam,.00018)
+
+
+def _head(part, width, hair, features=None):
     # Facial stations from chin to crown in units of character height.
     h = width/.14
     d = .72 + .28*h
@@ -28,13 +262,26 @@ def _head(part, width, hair):
     def nose(x,z):
         return .0095*exp(-((z-.867)/.008)**2-(x/.008)**2) + .003*exp(-((z-.881)/.017)**2-(x/.006)**2)
 
+    if features:
+        sz = top-.818
+        sx = min(.182,sz/h)  # Keep landmarks on the skin for narrow head overrides.
+        stations, nose = _feature_skin(stations,features,sx,sz,d)
+
+    head, face = part("Head"), part("Face")
+    samples = max(80 if features else 40,head.n*2)
+    # Pin one angular sample to each lateral extremum so a measured ring keeps
+    # its full width even when the user changes the segment count.
+    lateral = 2*pi*round(samples/3)/samples
+    compression = (lateral-pi/2)/sin(lateral) if features else .59
+
     def contour(i,a,p):
         # More samples along the bridge of the nose than at the back of the skull.
-        a -= .59*sin(a)
+        a -= compression*sin(a)
         z,rx,ry,cy = stations[i]
         x = rx*abs(sin(a))**.86*(1 if sin(a)>=0 else -1)
         y = cy-ry*abs(cos(a))**.86*(1 if cos(a)>=0 else -1)
-        return h*x,d*(y-nose(x,z)*max(0.,cos(a))),z
+        f = max(0.,cos(a))
+        return h*x,d*(y-nose(x,z)*(f**.86 if features else f)),z
 
     def front(x,z):
         for a,b in zip(stations,stations[1:]):
@@ -45,10 +292,9 @@ def _head(part, width, hair):
                 return d*(cy-ry*f-nose(x,z)*f)
         return 0.
 
-    head, face = part("Head"), part("Face")
     head.loft("Skin",[(z,h*rx,d*ry,0,d*y) for z,rx,ry,y in stations],
-              n=max(40,head.n*2),power=.86,contour=contour)
-    def disk(color,x,z,w,r,lift,slant=0.,roundness=1.):
+              n=samples,power=.86,contour=contour)
+    def disk(color,x,z,w,r,lift,slant=0.,roundness=1.,shape=None):
         rings = []
         # Sample both sides of the convex eye. A single cap spans too far across the
         # curved cheek and can cross the next colour layer after triangulation.
@@ -59,7 +305,7 @@ def _head(part, width, hair):
                 a = 2*pi*j/20
                 dx = scale*w*cos(a)
                 dz = scale*r*sin(a)*(1-roundness*.37*cos(a)**2)
-                u,v = x+dx,z+dz+dx*slant
+                u,v = shape(dx,dz) if shape else (x+dx,z+dz+dx*slant)
                 ring.append((h*u,front(u,v)-lift-off,v))
             rings.append(ring)
         face.grid(color,rings,[(x*h,front(x,z)-lift+.00045,z),(x*h,front(x,z)-lift-.0002,z)])
@@ -67,30 +313,34 @@ def _head(part, width, hair):
     def line(color, data, offset):
         face.stroke(color,[(u*h,front(u,v)-offset,v,t,.7*t) for u,v,t in data],n=8,steps=3)
 
-    for side in (-1,1):
-        hside = side*h
-        head.gem("Skin",.066*hside,.001,.870,.010*h,.008,.016)
-        face.gem("Lip",.070*hside,-.005,.871,.004,.0025,.009)
-        face.gem("Trim",.070*hside,-.006,.857,.004,.003,.005)
-        x = side*.027
-        disk("Ink",x,.889,.0208,.0132,.00085,side*.13)
-        disk("Sclera",x,.8878,.0192,.0110,.00145,side*.11)
-        x = side*.0252
-        disk("Iris",x,.8885,.0090,.0105,.0022,0.,0.)
-        disk("Sea",x,.8855,.0072,.0065,.00265,0.,0.)
-        disk("Ink",x,.8905,.0058,.0074,.0030,0.,0.)
-        disk("Light",x-.0033,.894,.00255,.0025,.0035,0.,0.)
-        disk("Light",x+.0036,.884,.00104,.0011,.0034,0.,0.)
-        line("Ink",[(side*u,v,t) for u,v,t in
-                    ((.006,.886,.00022),(.014,.896,.0013),(.027,.901,.0020),
-                     (.041,.899,.0021),(.048,.895,.0015),(.053,.899,.00018))],.0026)
-        line("Hair",[(side*u,v,t) for u,v,t in
-                     ((.010,.909,.00045),(.020,.913,.0021),(.034,.915,.00155),(.048,.910,.00016))],.00145)
-        line("Lip",[(side*.0026,.864,.00017),(side*.0043,.8643,.00054),
-                    (side*.0054,.865,.00014)],.00085)
-    line("Lip",[(-.014,.851,.0002),(-.008,.849,.00093),(0,.848,.0012),
-                (.008,.849,.00093),(.014,.851,.0002)],.0012)
-    line("Skin",[(-.006,.844,.00028),(0,.843,.0017),(.006,.844,.00028)],.0007)
+    if features:
+        _feature_ears(head,face,features,stations,h,d,sz,front)
+        _feature_mesh(face,features,h,sx,sz,front,disk)
+    else:
+        for side in (-1,1):
+            hside = side*h
+            head.gem("Skin",.066*hside,.001,.870,.010*h,.008,.016)
+            face.gem("Lip",.070*hside,-.005,.871,.004,.0025,.009)
+            face.gem("Trim",.070*hside,-.006,.857,.004,.003,.005)
+            x = side*.027
+            disk("Ink",x,.889,.0208,.0132,.00085,side*.13)
+            disk("Sclera",x,.8878,.0192,.0110,.00145,side*.11)
+            x = side*.0252
+            disk("Iris",x,.8885,.0090,.0105,.0022,0.,0.)
+            disk("Sea",x,.8855,.0072,.0065,.00265,0.,0.)
+            disk("Ink",x,.8905,.0058,.0074,.0030,0.,0.)
+            disk("Light",x-.0033,.894,.00255,.0025,.0035,0.,0.)
+            disk("Light",x+.0036,.884,.00104,.0011,.0034,0.,0.)
+            line("Ink",[(side*u,v,t) for u,v,t in
+                        ((.006,.886,.00022),(.014,.896,.0013),(.027,.901,.0020),
+                         (.041,.899,.0021),(.048,.895,.0015),(.053,.899,.00018))],.0026)
+            line("Hair",[(side*u,v,t) for u,v,t in
+                         ((.010,.909,.00045),(.020,.913,.0021),(.034,.915,.00155),(.048,.910,.00016))],.00145)
+            line("Lip",[(side*.0026,.864,.00017),(side*.0043,.8643,.00054),
+                        (side*.0054,.865,.00014)],.00085)
+        line("Lip",[(-.014,.851,.0002),(-.008,.849,.00093),(0,.848,.0012),
+                    (.008,.849,.00093),(.014,.851,.0002)],.0012)
+        line("Skin",[(-.006,.844,.00028),(0,.843,.0017),(.006,.844,.00028)],.0007)
     if hair=="none":
         return
     locks = part("Hair")
@@ -281,9 +531,11 @@ def build(spec: dict) -> dict:
         p = Part("LW_"+name,height,n,mats)
         parts.append(p)
         return p
-    _head(part,ratios["head"],spec["hair"])
-    if spec.get("face"):
-        _fit_face(parts,spec["face"],ratios["head"])
+    pins = spec.get("face")
+    detailed = pins and "ear_center" in pins
+    _head(part,ratios["head"],spec["hair"],pins if detailed else None)
+    if pins and not detailed:
+        _fit_face(parts,pins,ratios["head"])
     _body(part,ratios["shoulder"],ratios["waist"],ratios["hip"],ratios["depth"])
     for side in (-1,1):
         _limbs(part,side,ratios["shoulder"],ratios["hip"])

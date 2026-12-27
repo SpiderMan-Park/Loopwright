@@ -22,8 +22,8 @@ def main():
     checked = 0
     failures = []
     for command, suites in (
-        (python, ("project", "ortho", "turnaround", "workflow", "bridge", "automation", "mesh_prompt", "convergence", "refine", "retention", "occlusion", "orthocheck", "portrait_review", "surface_review", "consistency", "comparison", "calibration")),
-        (background, ("geometry", "construction", "evaluation", "viewport", "workspace", "autoretopo", "nativefit", "garment")),
+        (python, ("project", "ortho", "turnaround", "workflow", "bridge", "automation", "mesh_prompt", "convergence", "refine", "face_fit", "retention", "occlusion", "orthocheck", "portrait_review", "surface_review", "consistency", "comparison", "calibration")),
+        (background, ("geometry", "construction", "feature_pins", "evaluation", "viewport", "workspace", "autoretopo", "nativefit", "garment")),
         (python, ("session", "pipeline", "mesh_policy", "character_flow")),
     ):
         for suite in suites:

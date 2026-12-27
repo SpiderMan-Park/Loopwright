@@ -55,6 +55,8 @@ Per le foto scattate da angolazioni oblique, segui prima la [guida alla preparaz
 
 Conserva le foto originali come riferimento per le misurazioni. Usa viste diverse per l’adattamento e per la verifica. Utilizza `calibrate` e `refine` per adattare uno stesso modello della testa a tutte le viste, `retain` per confrontare le versioni e `occlusion` per controllare come gli abiti influiscono sulle misurazioni. Il rilevamento automatico dei punti di riferimento del viso richiede [dipendenze facoltative](requirements-face.txt) e un rilevatore locale. Consulta la [guida al perfezionamento](.agents/skills/loopwright/references/refinement.md).
 
+Per un disegno o una tavola con più viste, aggiungi `--face-pins examples/face-pins.json` a `create` o `reference`. Sostituisci le [misure di esempio](examples/face-pins.json) con le tue. Se le foto mostrano espressioni diverse, indica in `primary_view` il nome di una camera `fit` nella configurazione del volto. Sopracciglia, occhi, naso e labbra vengono valutati separatamente. Le foto `check` servono solo per la verifica.
+
 ## Verificare il risultato
 
 Apri `result.json` nella cartella dell’esecuzione. Controlla il risultato in `output`, le viste renderizzate in `views` e i dati a supporto in `evidence`. Lo stato `draft` indica che almeno un obiettivo non è ancora stato raggiunto. Lo stato `verified` indica che i controlli automatici sono stati superati. Lo stato `accepted` richiede una revisione registrata. Un’esecuzione con stato `failed` non ha prodotto alcun candidato valido.

@@ -55,6 +55,8 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 
 원본 사진을 측정 기준으로 유지하세요. 모델을 맞추는 데 쓸 뷰와 결과를 검증할 뷰는 구분합니다. `calibrate`와 `refine`으로 하나의 머리 모델을 여러 뷰에 맞춰 조정하세요. `retain`으로 버전 간 차이를 비교하고 `occlusion`으로 의상이 측정값에 미치는 영향을 확인할 수 있습니다. 얼굴 특징점을 자동으로 감지하려면 [선택적 의존성 패키지](requirements-face.txt)와 로컬에서 실행되는 감지기가 필요합니다. 자세한 내용은 [모델 정밀 조정 가이드](.agents/skills/loopwright/references/refinement.md)를 참고하세요.
 
+캐릭터 설정화나 삼면도를 사용할 때는 `create` 또는 `reference`에 `--face-pins examples/face-pins.json`을 추가하고 [예시 좌표](examples/face-pins.json)를 직접 측정한 값으로 바꾸세요. 사진마다 표정이 다르면 얼굴 설정 파일의 `primary_view`에 기준이 될 `fit` 카메라 이름을 지정하세요. 눈썹, 눈, 코, 입술을 따로 평가하며 `check` 사진은 검증에만 사용합니다.
+
 ## 결과 검토하기
 
 실행 결과 폴더에서 `result.json`을 엽니다. `output`에서 결과물을, `views`에서 렌더링한 뷰를, `evidence`에서 검토 근거를 확인합니다. `draft`는 아직 충족하지 못한 목표가 있다는 뜻입니다. `verified`는 자동 검사를 통과했다는 뜻입니다. `accepted` 상태가 되려면 검토 기록이 있어야 합니다. `failed`는 유효한 후보 모델을 얻지 못했다는 뜻입니다.

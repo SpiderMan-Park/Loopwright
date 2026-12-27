@@ -55,6 +55,8 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 
 保留原照作为测量依据，拟合和复核使用不同的照片。用 `calibrate` 和 `refine` 从多个角度调整同一个头模，用 `retain` 比较不同版本，再用 `occlusion` 检查服装遮挡对测量的影响。自动检测面部关键点需要[可选依赖](requirements-face.txt)和本地检测模型，详见[拟合指南](.agents/skills/loopwright/references/refinement.md)。
 
+原创设定和三视图都可以在 `create` 或 `reference` 后加 `--face-pins examples/face-pins.json`，把[样例坐标](examples/face-pins.json)换成自己的测量值。多张照片表情不一致时，在人脸配置的 `primary_view` 填入主表情对应的 `fit` 相机名。眉、眼、鼻、嘴分别检查，`check` 照片只用来复核。
+
 ## 检查结果
 
 打开运行目录下的 `result.json`，查看输出文件 `output`、渲染视图 `views` 和验收依据 `evidence`。`draft` 表示仍有目标未达到，`verified` 表示自动检查通过，`accepted` 需要有正式的验收记录。`failed` 表示本次运行没有产出有效的候选模型。

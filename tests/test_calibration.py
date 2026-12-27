@@ -175,8 +175,11 @@ class AutomaticFace(unittest.TestCase):
         self.assertNotIn("face_frame", spec)
         guide = report["guide"]
         self.assertTrue(guide["inferred"])
+        self.assertNotIn("primary_view", guide)
+        self.assertNotIn("expression", guide)
         self.assertEqual(guide["detector_sha256"], digest(self.task))
         self.assertEqual(guide["fit_cameras"], ["Camera-0", "Camera-1"])
+        self.assertEqual(set(guide["anchor_indices"]), set(guide["fit_cameras"]))
         points = np.asarray(guide["xyz_m"])
         self.assertEqual(points.shape, (468, 3))
         eyes = points[[33, 133, 362, 263]].reshape(2, 2, 3).mean(axis=1)
@@ -209,6 +212,89 @@ class AutomaticFace(unittest.TestCase):
         self.frames["photo-2.png"][234] += [200, -80, 100]
         _, changed = self.infer()
         np.testing.assert_allclose(changed["guide"]["xyz_m"], baseline["guide"]["xyz_m"], atol=1e-9)
+
+    def test_primary_preserves_asymmetric_contours_without_moving_cameras(self):
+        for index, distance in ((0, 48.), (1, 74.)):
+            with self.subTest(primary=index):
+                name = f"Camera-{index}"
+                self.doc["primary_view"] = name
+                self.doc["face_frame"]["eye_distance_mm"] = distance
+                self.frames["photo-0.png"] = detected(0.)
+                self.frames["photo-1.png"] = detected(1.05)
+                target = self.frames[f"photo-{index}.png"]
+                other = self.frames[f"photo-{1-index}.png"]
+                _, baseline = self.infer()
+                # Opposing lid and lip openings, a raised brow, uneven smile
+                # and a moving jaw. Only the other photo's chin axis changes.
+                target[[159, 55, 61, 291], :2] += [[1, 2], [0, -3], [-2, -3], [1, 0]]
+                other[[159, 145, 13, 14, 158, 385], 1] += [8, -8, -6, 6, 4, -3]
+                other[152, 2] += 20
+                spec, result = self.infer()
+                self.assertEqual(spec["primary_view"], name)
+                self.assertEqual(result["guide"]["primary_view"], name)
+                for key, cam in result["views"].items():
+                    before = baseline["views"][key]
+                    np.testing.assert_allclose(cam["rotation"], before["rotation"], atol=1e-10)
+                    np.testing.assert_allclose(cam["centre"], before["centre"], atol=1e-8)
+                    self.assertAlmostEqual(cam["pixels_per_m"], before["pixels_per_m"])
+                cam = result["views"][name]
+                xyz = np.array(result["guide"]["xyz_m"])
+                rotation = np.array(cam["rotation"])
+                pixels = xyz @ rotation[:, :2] * [cam["pixels_per_m"], -cam["pixels_per_m"]]
+                for a, b in ((159, 145), (386, 374), (55, 133), (61, 291), (13, 14), (61, 13)):
+                    np.testing.assert_allclose(pixels[a] - pixels[b], target[a, :2] - target[b, :2],
+                                               atol=1e-8)
+                eyes = xyz[[33, 133, 362, 263]].reshape(2, 2, 3).mean(axis=1)
+                self.assertAlmostEqual(np.linalg.norm(eyes[1] - eyes[0]), distance * .001)
+                self.assertAlmostEqual(result["guide"]["expression"]["limit_mm"], distance * .25)
+
+    def test_oblique_primary_does_not_supply_feature_depth(self):
+        self.doc["primary_view"] = "Camera-1"
+        # Two fits can only average depth. A third agreeing fit rejects one outlier.
+        for role, noise, expected_depth in (("check", 8., -4.), ("fit", 120., 0.)):
+            with self.subTest(third_view=role):
+                self.doc["views"][2]["role"] = role
+                self.frames["photo-1.png"] = detected(1.05)
+                _, before = self.infer()
+                self.frames["photo-1.png"][13] += [3., 4., noise]
+                _, result = self.infer()
+                cam = result["views"]["Camera-1"]
+                change = np.subtract(result["guide"]["xyz_m"][13], before["guide"]["xyz_m"][13])
+                local = change @ cam["rotation"] * cam["pixels_per_m"]
+                np.testing.assert_allclose(local, [3., -4., expected_depth], atol=1e-8)
+
+    def test_primary_bad_corners_and_clipped_or_outlying_points_keep_consensus(self):
+        self.doc["views"][2]["role"] = "fit"
+        self.doc["primary_view"] = "Camera-0"
+        _, before = self.infer()
+        main = self.frames["photo-0.png"]
+        main[61, 0] += 45
+        main[13, 1] += 2
+        main[159, 0] = 2  # Inside the source image, outside its crop.
+        main[386, 1] += 30
+        _, result = self.infer()
+        np.testing.assert_allclose(result["guide"]["xyz_m"], before["guide"]["xyz_m"], atol=1e-9)
+        regions = result["guide"]["expression"]["regions"]
+        self.assertEqual(regions["mouth"]["used_indices"], [])
+        self.assertEqual(regions["mouth"]["unusable_origin_indices"], [61])
+        self.assertIn(159, regions["right_eye"]["skipped_indices"])
+        self.assertIn(386, regions["left_eye"]["skipped_indices"])
+
+    def test_primary_ignores_check_even_when_clipped_and_first(self):
+        self.doc["primary_view"] = "Camera-1"
+        _, baseline = self.infer()
+        self.doc["views"].insert(0, self.doc["views"].pop())
+        check = self.frames["photo-2.png"]
+        check[:, 2] *= -200.
+        check[[159, 13, 14], 1] += [20, 30, -20]
+        check[10, 0] = -5
+        _, changed = self.infer()
+        self.assertEqual(baseline["guide"], changed["guide"])
+        for key in ("Camera-0", "Camera-1"):
+            self.assertEqual(baseline["views"][key], changed["views"][key])
+        self.doc["primary_view"] = "Camera-2"
+        with self.assertRaisesRegex(ValueError, "primary_view"):
+            self.infer()
 
     def test_invalid_depth_or_frame(self):
         with self.assertRaisesRegex(ValueError, "detector"):

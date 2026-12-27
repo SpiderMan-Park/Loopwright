@@ -12,39 +12,15 @@ from pathlib import Path, PureWindowsPath
 import re
 
 from . import __version__, orthocheck, refine, retention
+from .face_features import LENGTHS, REGIONS
 from .store import digest, dump, read
-
-
-# MediaPipe's 468-point topology. Sides are the subject's own in an unmirrored view.
-REGIONS = {
-    "right_brow": [70,63,105,66,107,55,65,52,53,46],
-    "left_brow": [300,293,334,296,336,285,295,282,283,276],
-    "right_eye": [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],
-    "left_eye": [263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466],
-    "right_eye_corners": [33,133], "left_eye_corners": [263,362],
-    "nose_bridge": [168,6,197,195,5], "nose_tip": [4,1,19,94,2],
-    "right_ala": [64,98,45,129], "left_ala": [294,327,275,358],
-    "upper_lip": [61,185,40,39,37,0,267,269,270,409,291,78,191,80,81,82,13,312,311,310,415,308],
-    "lower_lip": [61,146,91,181,84,17,314,405,321,375,291,78,95,88,178,87,14,317,402,318,324,308],
-    "mouth_corners": [61,291],
-    "right_cheek": [50,101,117,205,123,147], "left_cheek": [280,330,346,425,352,376],
-    "right_jaw": [58,172,136,150,149,176,148], "left_jaw": [377,400,378,379,365,397,288],
-    "chin": [152,175,199],
-}
-LENGTHS = {
-    "right_eye_width": [33,133], "left_eye_width": [263,362],
-    "right_eye_opening": [159,145], "left_eye_opening": [386,374],
-    "inner_eye_span": [133,362], "outer_eye_span": [33,263],
-    "nose_width": [98,327], "nose_bridge_length": [168,4],
-    "mouth_width": [61,291], "lip_gap": [13,14],
-    "upper_lip_height": [0,13], "lower_lip_height": [14,17],
-}
 
 
 def commands(subs):
     p = subs.add_parser("portrait", allow_abbrev=False,
                         help="Recheck facial projections and whole-head evidence for a retained face")
     p.add_argument("--run", required=True, help="Original face refinement directory")
+    p.add_argument("--iris", action="store_true", help="Recheck apparent iris offsets using the original detector")
     p.add_argument("--head", help="inspect-ortho directory using --include for the whole head")
     p.add_argument("--body", help="inspect-ortho directory for the full model")
     p.add_argument("--include", nargs="+", help="Render a fresh head and body. List every head mesh including hair.")
@@ -137,7 +113,12 @@ def _view(view, cam, marks, cfg, render_sha):
         a, b = [float(np.linalg.norm(points[i]-points[j]))*1000 for points in (target, observed)]
         lengths[name] = dict(source_mm=round(a, 6), model_mm=round(b, 6), delta_mm=round(b-a, 6))
     all_landmarks = _stats(distances)
+    features = original["features"]
     row.update(all_landmarks=all_landmarks, regions=regions, lengths=lengths,
+               primary=view["camera"] == cfg.get("primary_view"),
+               features_mm=features["mean_mm"], vector_errors_mm=features["vectors_mm"],
+               over_features=features["mean_mm"] > cfg["mean_mm"],
+               over_vectors=[name for name, d in features["vectors_mm"].items() if d > cfg["region_mm"]],
                over_all_landmarks=all_landmarks["mean_mm"] > cfg["mean_mm"],
                original_mean_mm=original["mean_mm"], over_mean=original["mean_mm"] > cfg["mean_mm"],
                over_original_regions=[k for k,v in original["groups"].items() if v["mean_mm"] > cfg["region_mm"]],
@@ -174,7 +155,8 @@ def run(a):
             results = orthocheck.run(job)
             if not results["geometry_verified"] or results["sha256"] != selected["sha256"]:
                 raise ValueError("Retained mesh or orthographic geometry changed during capture")
-        report = _review(Namespace(run=root, head=staging/"Head", body=staging/"Body", output=bundle))
+        report = _review(Namespace(run=root, head=staging/"Head", body=staging/"Body", output=bundle,
+                                   iris=getattr(a, "iris", False)))
         for key in ("Head","Body"):
             (staging / key).rename(bundle / key)
         if out.exists():
@@ -212,8 +194,12 @@ def _review(a):
     unavailable = [key for key, row in views.items() if not row["measured"]]
     over = [key for key, row in views.items() if row["measured"] and
             (row["over_mean"] or row["over_all_landmarks"] or row["over_original_regions"]
-             or row["over_detail_regions"])]
+             or row["over_detail_regions"] or row["over_vectors"] or row["over_features"])]
     missing_check = not any(v["role"] == "check" and v["measured"] for v in views.values())
+    iris = None
+    if getattr(a, "iris", False):
+        from .iris_review import review
+        iris = review(cfg, raw, pins, folder, read(root/"state.json")["files"])
     if retention._load(root) != (cfg, fingerprint, selected):
         raise ValueError("Refinement changed during portrait review")
     for role, proof in proofs.items():
@@ -230,7 +216,9 @@ def _review(a):
                   over_threshold_views=over, unmeasured_views=unavailable, missing_check=missing_check,
                   manual_review=["hair", "ears", "back_of_head", "identity"],
                   scope="Subject left/right. Projected lengths in mm, delta = model minus source. "
-                        "Per-view and detailed-region alerts do not change the original fit/check scores.")
+                        "Vector errors include both size and direction. Each view is also checked independently.")
+    if iris is not None:
+        report["iris"] = iris
     out.mkdir(parents=True, exist_ok=False)
     dump(out / "report.json", report)
     return report
@@ -239,4 +227,6 @@ def _review(a):
 def execute(a):
     report = run(a)
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 3 if report["over_threshold_views"] or report["unmeasured_views"] or report["missing_check"] else 0
+    incomplete = any(item.get("over_threshold_views") or item.get("unmeasured_views")
+                     for item in (report, report.get("iris", {})))
+    return 3 if incomplete or report["missing_check"] else 0

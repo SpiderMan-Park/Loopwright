@@ -6,6 +6,14 @@
 
 执行 `python examples/make_fixtures.py runs/fixtures` 可在新目录重建这两份 OBJ。分享示例时请排除 `runs/` 和本地私有配置。
 
+## 调整原创角色的五官
+
+```sh
+python .agents/skills/loopwright/scripts/rt.py create --brief "Short-haired traveler" --face-pins examples/face-pins.json --output runs/design-face
+```
+
+复制[正侧脸标记](face-pins.json)，按[点位说明](../.agents/skills/loopwright/references/character.md#可选的正侧脸标记点)换成设计稿上的实际坐标。样例使用 400 像素颅高。检查 `result.json` 的 `workflow.face_fit`、正面近景和侧面。数值用于建形，样例没有外部照片可供还原度验收。三视图入口也可使用同一参数。
+
 ## 用已有模型检查面型与预算
 
 在项目根目录执行。第一个例子明确允许对练习套筒减面，目标是 192 个四边面。第二个只检查球体的三角面预算，保留原拓扑。

@@ -55,6 +55,8 @@ For angled photos, follow [orthographic preparation](.agents/skills/loopwright/r
 
 Keep original photos as measurement targets. Separate fitting views from check views. Use `calibrate` and `refine` to adjust a shared head, `retain` to compare revisions and `occlusion` to check how clothing affects measurements. Automatic face landmarks require [optional dependencies](requirements-face.txt) and a local detector. See the [refinement guide](.agents/skills/loopwright/references/refinement.md).
 
+For a character design or turnaround, pass `--face-pins examples/face-pins.json` to `create` or `reference`. Replace the [sample measurements](examples/face-pins.json) with your own. For photos with different expressions, set `primary_view` to the name of a `fit` camera in the face manifest. The solver checks brows, eyes, nose and lips separately and keeps `check` photos out of the fit.
+
 ## Review the result
 
 Open `result.json` in the run directory. Check `output`, the rendered `views` and the supporting `evidence`. A `draft` still misses a target. `verified` means automated checks passed. `accepted` requires a recorded review. A `failed` run has no valid candidate.

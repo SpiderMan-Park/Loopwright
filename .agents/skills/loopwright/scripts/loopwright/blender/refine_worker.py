@@ -2,7 +2,10 @@
 """Read an immutable BLEND, apply a bounded world-space displacement and render its own views."""
 from pathlib import Path
 import bpy,sys,json,hashlib,os,numpy as np
-from mathutils import Vector
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from deformation import displacement, collapsed_triangles, preserve_cap
+
 path=Path(sys.argv[sys.argv.index('--')+1])
 job=json.loads(path.read_text(encoding='utf-8'))
 root=path.parent
@@ -62,15 +65,13 @@ def coordinates(o):
     o.data.vertices.foreach_get("co",buf)
     t=np.asarray(o.matrix_world,float)
     return buf.reshape(-1,3)@t[:3,:3].T+t[:3,3]
-def displacement(p,field):
-    c=np.array(field["points"]);delta=np.array(field["offsets"]);r=field["radius"]
-    result=np.zeros_like(p)
-    for j in range(0,len(p),512):
-        q=p[j:j+512];v=np.sum((q[:,None,:]-c[None,:,:])**2,axis=-1)/(r*r)
-        weights=np.maximum(0,np.exp(-v)-np.exp(-9.))
-        # A compact falloff leaves everything beyond three radii unchanged.
-        result[j:j+512]=(weights@delta)/(weights.sum(axis=1,keepdims=True)+.64)
-    return result
+def collapsed(mesh,stored,linear):
+    mesh.calc_loop_triangles()
+    tris=np.empty(3*len(mesh.loop_triangles),np.int32)
+    mesh.loop_triangles.foreach_get("vertices",tris)
+    return collapsed_triangles(stored,tris.reshape(-1,3),linear)
+
+precision_repairs={}
 def deform(o):
     p=coordinates(o);q=p.copy()
     limit=job['max_total_m']
@@ -81,8 +82,16 @@ def deform(o):
         r=np.linalg.norm((p-zone["centre_m"])/axes,axis=1)
         t=np.clip((r-1.)/zone["feather"],0.,1.)
         allowed=np.minimum(allowed,(t*t*(3.-2.*t))[:,None])
+    mesh=o.data
+    linear=np.asarray(o.matrix_world.to_3x3(),float)
+    source=np.empty(len(p)*3,np.float32)
+    mesh.vertices.foreach_get("co",source)
+    source=source.reshape(-1,3)
+    if len(collapsed(mesh,source,linear)):
+        raise ValueError("Collapsed input triangle on "+o.name)
     for f in job["fields"]:
-        q+=displacement(q,f)*allowed
+        previous=q
+        q=q+displacement(q,f)*allowed
         amount=np.linalg.norm(q-p,axis=-1)
         if not np.isfinite(amount).all():raise ValueError("Non-finite offsets")
         mask=amount>limit
@@ -90,17 +99,32 @@ def deform(o):
     if job["fields"]:
         t=np.asarray(o.matrix_world.inverted(),float)
         local=(q@t[:3,:3].T)+t[:3,3]
-        mesh=o.data
         # Require consistent winding before and after the warp in every nondegenerate face.
         before=np.array([tuple(poly.normal) for poly in mesh.polygons])
-        if job.get("protect"):
-            # Avoid a world/local round trip moving protected vertices by one float ULP.
-            source=np.empty(len(p)*3,np.float32)
-            mesh.vertices.foreach_get("co",source)
-            frozen=allowed[:,0]==0
-            local[frozen]=source.reshape(-1,3)[frozen]
-        mesh.vertices.foreach_set("co",np.asarray(local,dtype=np.float32).ravel())
+        # Never round-trip protected vertices or points outside field support.
+        frozen=np.all(q==p,axis=1)
+        stored=np.asarray(local,dtype=np.float32)
+        stored[frozen]=source[frozen]
+        mesh.vertices.foreach_set("co",stored.ravel())
         mesh.update()
+        bad=collapsed(mesh,stored,linear)
+        if len(bad):
+            # Tiny bevels can go flat even when the polygon itself has area.
+            fixed=frozen | (allowed[:,0]<1.)
+            for tri in bad:
+                if not preserve_cap(source,stored,tri,linear,fixed,limit):
+                    reject_candidate("degenerate","Collapsed triangle on "+o.name)
+            affected=np.unique(bad)
+            observed=p[affected]+(stored[affected].astype(float)-source[affected])@linear.T
+            step=min(job["step_mm"]*.001,job["fields"][-1].get("limit_m",limit))
+            if np.any(np.linalg.norm(observed-previous[affected],axis=1)>step):
+                reject_candidate("degenerate","Precision correction would exceed the step on "+o.name)
+            mesh.vertices.foreach_set("co",stored.ravel())
+            mesh.update()
+            if len(collapsed(mesh,stored,linear)):
+                reject_candidate("degenerate","Collapsed triangle after precision check on "+o.name)
+            precision_repairs[o.name]=len(bad)
+        q=coordinates(o)
         after=np.array([tuple(poly.normal) for poly in mesh.polygons])
         if np.min((before*after).sum(axis=1))<=.02:
             reject_candidate("normal_flip","An excessive local change reversed a normal in "+o.name)
@@ -190,6 +214,7 @@ for i,v in enumerate(job["views"] if repeated is None else []):
     ret[v["camera"]]=item
 if dependencies()!=external:raise ValueError("External dependencies changed during refinement")
 result=dict(counts=counts,peak_mm=peak,views=ret,dependencies=external,mesh_id=mesh_id,repeated=repeated)
+if precision_repairs:result["precision_repairs"]=precision_repairs
 if "occlusion_hide" in job:
     if not all(objects[name].hide_render for name in hidden):
         raise ValueError("Visibility was overridden during occlusion rendering")

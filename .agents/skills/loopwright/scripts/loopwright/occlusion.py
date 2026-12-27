@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from . import __version__, refine, retention
+from .face_features import REGIONS, LENGTHS, RELATIONS
 from .store import digest, dump, read
 
 
@@ -52,7 +53,12 @@ def _measure(cfg, best, original, raw, pins, folder, out, engine):
         row = _pair(full.get("mean_mm"), hidden.get("mean_mm"))
         groups = {key: _pair(full.get("groups", {}).get(key, {}).get("mean_mm"),
                              hidden.get("groups", {}).get(key, {}).get("mean_mm")) for key in GROUPS}
-        row.update(role=view["role"], groups=groups, source_sha256=view["sha256"], unmeasured=issues,
+        a, b = full.get("features", {}), hidden.get("features", {})
+        features = _pair(a.get("mean_mm"), b.get("mean_mm"))
+        for field, names in (("groups_mm", RELATIONS), ("regions_mm", REGIONS), ("vectors_mm", LENGTHS)):
+            features[field] = {key: _pair(a.get(field, {}).get(key), b.get(field, {}).get(key)) for key in names}
+        row.update(role=view["role"], groups=groups, features=features, primary=name==cfg.get("primary_view"),
+                   source_sha256=view["sha256"], unmeasured=issues,
                    full_render=str(folder / previous["render"]), hidden_render=str(render),
                    full_render_sha256=best["hashes"][previous["render"]], hidden_render_sha256=digest(render))
         views[name] = row

@@ -55,6 +55,8 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 
 元の写真は計測の基準として残してください。フィッティング用の画像と検証用の画像は分けます。`calibrate` と `refine` で各画像に共通の頭部モデルを調整し、`retain` で修正前後を比較します。`occlusion` では、衣服が計測値に与える影響を確認できます。顔の特徴点を自動検出するには、[追加の依存パッケージ](requirements-face.txt)とローカルで動作する検出器が必要です。詳しくは[微調整ガイド](.agents/skills/loopwright/references/refinement.md)をご覧ください。
 
+キャラクターの設定画や三面図を使う場合は、`create` または `reference` に `--face-pins examples/face-pins.json` を指定し、[サンプルの座標](examples/face-pins.json)を実測値に置き換えます。写真ごとに表情が異なる場合は、顔の設定ファイルの `primary_view` に基準とする `fit` カメラの名前を指定します。眉、目、鼻、唇を個別に評価し、`check` の写真は検証にのみ使います。
+
 ## 結果を確認する
 
 実行結果のディレクトリにある `result.json` を開きます。`output` で出力内容、`views` でレンダリング画像、`evidence` で判定の根拠を確認してください。`draft` は未達成の目標がある状態、`verified` は自動チェックに合格した状態です。`accepted` になるにはレビューの記録が必要です。`failed` は有効な候補が得られなかったことを示します。

@@ -2,6 +2,7 @@
 """Projection residuals in calibrated orthographic frames. NumPy is optional outside refine."""
 from __future__ import annotations
 import numpy as np
+from . import face_features
 
 # Internal eye and lip contours vary with expression. Score all six regions separately.
 GROUPS = {
@@ -27,7 +28,7 @@ def face_detector(model):
     return vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
         base_options=BaseOptions(model_asset_buffer=model.read_bytes()),num_faces=2,
         min_face_detection_confidence=.28,min_face_presence_confidence=.35,min_tracking_confidence=.4))
-def landmarks(detector,path,crop=None,exposure=1,*,with_depth=False):
+def landmarks(detector,path,crop=None,exposure=1,*,with_depth=False,with_iris=False):
     from PIL import Image
     import mediapipe as mp
     with Image.open(path) as src:
@@ -56,6 +57,10 @@ def landmarks(detector,path,crop=None,exposure=1,*,with_depth=False):
             found=[largest]
     if len(found)!=1 or len(found[0])<468:
         raise ValueError("Require one unambiguous face, check framing and subject: "+str(path))
+    if with_iris:
+        if with_depth or len(found[0])<478:
+            raise ValueError("Iris inspection requires 478 two-dimensional landmarks")
+        return np.array([(p.x*w+x,p.y*h+y) for p in found[0][:478]],float)
     if with_depth:
         # Relative image-scale depth is only an initialization for the shared guide.
         return np.array([(p.x*w+x,p.y*h+y,p.z*w) for p in found[0][:468]],float)
@@ -81,10 +86,13 @@ def observe(view,cam,target,seen):
             p90_mm=round(float(np.quantile(d,.9)),6),
             delta_mm=(residual[indices].mean(axis=0)*1e3).round(5).tolist())
     score=float(np.mean([item["mean_mm"] for item in records.values()]))
-    return {"mean_mm":round(score,6),"groups":records},residual,observed
+    result={"mean_mm":round(score,6),"groups":records}
+    if "pins" not in view:
+        result["features"]=face_features.measure(residual)
+    return result,residual,observed
 
 def _regions(view):
-    if "pins" not in view:return GROUPS
+    if "pins" not in view:return face_features.CONTROLS
     groups={}
     for i,pin in enumerate(view["pins"]):
         groups.setdefault(pin["group"],[]).append(i)
@@ -115,24 +123,30 @@ def proposal(samples,method,step,blur,symmetry):
     offsets=np.asarray([s["residual"] for s in train])
     names=[s.get("weights",{}) for s in train]
     axis=(a@o[:,:,None])[:,:,0]
-    # Stable triangulation over nonparallel camera axes.
-    pts=np.linalg.lstsq(a.reshape(-1,3),(observed+axis[:,None,:]).transpose(0,2,1).reshape(-1,observed.shape[1]),rcond=None)[0].T
+    projected=observed+axis[:,None,:]
     region_index=_regions(train[0])
     ids=np.concatenate(list(region_index.values()))
     w=np.ones((len(train),observed.shape[1]))
     for group,indices in region_index.items():
         for row,values in enumerate(names):w[row,indices]=values.get(group,1.)
     ids=np.unique(ids)
+    if "pins" not in train[0]:
+        from .face_fit import solve,detail
+        pts,shift=solve(train,a,observed,projected,offsets,w,step)
+        if method in ("contour","shape") or method.startswith(("contour:","opening:")):
+            return detail(pts,shift,method,step,blur,symmetry)
+    else:
+        # Manual binding triangulates the same vertex in every fit camera.
+        pts=np.linalg.lstsq(a.reshape(-1,3),projected.transpose(0,2,1).reshape(-1,observed.shape[1]),rcond=None)[0].T
+        w/=np.maximum(1,np.linalg.norm(offsets,axis=2)/max(step*1.5,.0006))
+        mat=np.einsum("ij,ika,ikb->jab",w,a,a)
+        rhs=np.einsum("ij,ika,ijk->ja",w,a,offsets)
+        shift=np.linalg.solve(mat+np.eye(3)*.38,rhs[...,None])[:,:,0]
     if method=="local" or method.startswith("local:"):
         region=method.partition(":")[2] if method!="local" else next(iter(local_regions(train)),None)
         if region not in region_index:raise ValueError("Unknown or empty local fit region")
         ids=np.array(region_index[region])
         method="local"
-    # Downweight large residuals from occluded or inconsistent points.
-    w/=np.maximum(1,np.linalg.norm(offsets,axis=2)/max(step*1.5,.0006))
-    mat=np.einsum("ij,ika,ikb->jab",w,a,a)
-    rhs=np.einsum("ij,ika,ijk->ja",w,a,offsets)
-    shift=np.linalg.solve(mat+np.eye(3)*.38,rhs[...,None])[:,:,0]
     centres=pts[ids]
     gain={"broad":.79,"damped":.38,"local":.54,"fine":.195}[method]
     shift=shift[ids]*gain
@@ -146,12 +160,34 @@ def score(views,role):
     rows=[(name,v) for name,v in views.items() if v["role"]==role]
     if not rows:return None
     worst=max(((s["mean_mm"],name,k) for name,v in rows for k,s in v["groups"].items()))
-    return dict(mean_mm=round(float(np.mean([v["mean_mm"] for _,v in rows])),6),
+    result=dict(mean_mm=round(float(np.mean([v["mean_mm"] for _,v in rows])),6),
                 max_region_mm=worst[0],worst_view=worst[1],worst_region=worst[2])
+    if "features" in rows[0][1]:
+        result["features"]=face_features.summarize(rows)
+    return result
+
+
 def ranking(score):
-    return score["mean_mm"]+.12*score["max_region_mm"]
+    loss=score["mean_mm"]+.12*score["max_region_mm"]
+    if "features" in score:
+        features=score["features"]
+        loss+=features["mean_mm"]
+        if "primary" in features:
+            main=features["primary"]
+            loss+=.5*(main["mean_mm"]+main["features_mm"])
+    return loss
+
+
 def within(score,target,regional):
-    return bool(score and score["mean_mm"]<=target and score["max_region_mm"]<=regional)
+    if not score or score["mean_mm"]>target or score["max_region_mm"]>regional:
+        return False
+    if "features" not in score:
+        return True
+    features=score["features"]
+    main=features.get("primary")
+    if main and max(main["mean_mm"],main["features_mm"])>target:
+        return False
+    return features["mean_mm"]<=target and max(features["max_region_mm"],features["max_vector_mm"])<=regional
 
 
 def source_consistency(views, observed, references, threshold):
@@ -180,7 +216,7 @@ def source_consistency(views, observed, references, threshold):
             groups.setdefault(p['group'],[]).append(j)
     else:
         groups=GROUPS
-    result={}
+    result={};vectors={}
     for first,second in itertools.combinations(records,2):
         a,ta=records[first]
         b,tb=records[second]
@@ -188,12 +224,24 @@ def source_consistency(views, observed, references, threshold):
         length=np.linalg.norm(axis)
         dirs=(axis/length,) if length>1e-6 else tuple(a)
         for direction in dirs:
-            gaps=500*np.abs((ta-tb)@direction)
+            difference=500*((ta-tb)@direction)
+            gaps=np.abs(difference)
+            if "pins" not in views[0]:
+                # The same shared axis also bounds errors of oriented segments.
+                # Subtract signed endpoint disagreements before taking magnitude.
+                for name,(i,j) in face_features.LENGTHS.items():
+                    bound=round(float(abs(difference[i]-difference[j])),5)
+                    if name not in vectors or vectors[name]["pair_bound_mm"]<bound:
+                        vectors[name]=dict(pair_bound_mm=bound,views=[first,second],
+                                           over_region_target=bound>threshold)
             for name,ids in groups.items():
                 bound=round(float(gaps[ids].mean()),5)
                 if name not in result or result[name]["pair_bound_mm"]<bound:
                     result[name]=dict(pair_bound_mm=bound,views=[first,second],
                                       over_region_target=bound>threshold)
-    return dict(scope="fit",assumption="Same fixed 3D points and calibrated orthographic cameras",
+    report=dict(scope="fit",assumption="Same fixed 3D points and calibrated orthographic cameras",
                 regions=result,conflicts=[k for k,t in result.items() if t["over_region_target"]],
                 caution="Review pose, occlusion and drifting contours. Never use this to lower the target.")
+    if vectors:
+        report.update(vectors=vectors,vector_conflicts=[k for k,t in vectors.items() if t["over_region_target"]])
+    return report

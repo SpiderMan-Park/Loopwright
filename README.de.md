@@ -55,6 +55,8 @@ Befolge bei schräg aufgenommenen Fotos zunächst die [Anleitung zur Vorbereitun
 
 Behalte die Originalfotos als Messreferenzen bei. Verwende für die Anpassung und die Kontrolle unterschiedliche Ansichten. Passe mit `calibrate` und `refine` ein gemeinsames Kopfmodell für alle Ansichten an, vergleiche mit `retain` die Bearbeitungsstände und prüfe mit `occlusion`, wie sich Kleidung auf die Messungen auswirkt. Die automatische Erkennung markanter Punkte im Gesicht erfordert [optionale Abhängigkeiten](requirements-face.txt) und einen lokalen Detektor. Weitere Hinweise findest du im [Leitfaden zur Verfeinerung](.agents/skills/loopwright/references/refinement.md).
 
+Bei einem Entwurf oder einer Dreiseitenansicht kannst du `create` oder `reference` mit `--face-pins examples/face-pins.json` aufrufen. Ersetze die [Beispielwerte](examples/face-pins.json) durch eigene Messungen. Bei unterschiedlicher Mimik gib im Gesichtsmanifest unter `primary_view` den Namen einer `fit`-Kamera an. Brauen, Augen, Nase und Lippen werden einzeln geprüft. Fotos mit `check` dienen nur der Kontrolle.
+
 ## Ergebnis prüfen
 
 Öffne `result.json` im Verzeichnis des Durchlaufs. Prüfe die Ausgabe unter `output`, die gerenderten Ansichten unter `views` und die zugehörigen Belege unter `evidence`. Bei `draft` ist mindestens ein Ziel noch nicht erreicht. `verified` bedeutet, dass die automatischen Prüfungen bestanden wurden. `accepted` setzt eine dokumentierte Prüfung voraus. Bei `failed` hat der Durchlauf keinen gültigen Modellvorschlag ergeben.
