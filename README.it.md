@@ -66,6 +66,10 @@ Apri `result.json` nella cartella dell’esecuzione. Controlla il risultato in `
 | Viste frontale, laterale e posteriore alla stessa scala | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Viste della testa e del corpo dopo l’adattamento del viso | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Intersezioni all’interno di ciascuna componente connessa della mesh, triangoli degeneri e quadrilateri ripiegati | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Confrontare i pixel della foto e del rendering con la camera calibrata | `photo --run runs/face --panels --output runs/pixels` |
+| Collegare la stessa espressione su mesh con topologia corrispondente | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Guida a foto ed espressioni](.agents/skills/loopwright/references/photo.md) · `--panels` include ritagli delle foto originali. Mantienili privati. Con una vista calibrata, `photo --fit-material Head` salva una copia con il materiale corretto. La corrispondenza RGB misura il colore in quella vista. Verifica separatamente la geometria e le altre angolazioni.
 
 Dopo `--include` indica i nomi effettivi delle mesh. Controlla visivamente le sovrapposizioni tra parti separate. Gli errori di proiezione misurano l’allineamento sul piano dell’immagine e non consentono di dimostrare una somiglianza esatta in 3D.
 

@@ -66,6 +66,10 @@ Bei einem Entwurf oder einer Dreiseitenansicht kannst du `create` oder `referenc
 | Vorder-, Seiten- und Rückansicht im selben Maßstab | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Ansichten von Kopf und Körper nach der Gesichtsanpassung | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Selbstdurchdringungen innerhalb jeder zusammenhängenden Mesh-Komponente, degenerierte Dreiecke und gefaltete Vierecke | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Originalfoto und Rendering pixelgenau vergleichen | `photo --run runs/face --panels --output runs/pixels` |
+| Einen Ausdruck auf Teile mit übereinstimmender Topologie übertragen | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Fotos und Gesichtsausdrücke](.agents/skills/loopwright/references/photo.md) · `--panels` enthält Ausschnitte der Originalfotos. Diese bitte vertraulich behandeln. `photo --fit-material Head` speichert für eine kalibrierte Ansicht eine separate Materialvariante. Die RGB-Übereinstimmung bewertet die Farbe dieser Ansicht. Geometrie und weitere Blickwinkel getrennt prüfen.
 
 Gib nach `--include` die tatsächlichen Mesh-Namen an. Prüfe Überschneidungen zwischen separaten Teilen visuell. Projektionsfehler messen die Übereinstimmung in der Bildebene. Sie können keine exakte dreidimensionale Ähnlichkeit belegen.
 

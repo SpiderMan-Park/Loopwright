@@ -66,6 +66,10 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 | 同じ縮尺の正面図・側面図・背面図 | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | 顔のフィッティング後の頭部と全身の画像 | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | メッシュの連結成分ごとの自己交差、縮退した三角形、折り重なった四角形 | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| 較正したカメラで原写真とレンダリングをピクセル単位で比較 | `photo --run runs/face --panels --output runs/pixels` |
+| トポロジーが一致する複数のメッシュで表情を連動 | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[写真の照合と表情のガイド](.agents/skills/loopwright/references/photo.md) · `--panels` の比較画像には元の写真の一部が含まれるため、公開しないでください。カメラの較正後に `photo --fit-material Head` を使うと、マテリアルを調整したモデルを別に保存できます。RGB 一致度はその視点での色の指標です。形状や他の角度は別途確認してください。
 
 `--include` の後には実際のメッシュ名を指定してください。別々のパーツ同士の重なりは目視で確認します。投影誤差は画像平面上での位置のずれを表す指標です。これだけでは、立体形状が元の被写体と正確に一致するかどうかは判断できません。
 

@@ -31,6 +31,8 @@ description: Use for Blender character modeling from an original brief, front/si
 - 原创建形或正交三视图时，按[正侧脸标记](references/character.md#可选的正侧脸标记点)将实测点传给 `create` 或 `reference` 的 `--face-pins`。分别量内外眼角、睑缘、眉峰、鼻翼、唇缘、额颧、下颌与耳廓。只提供量得到的完整组。区分 `face_fit.measured`、`clipped` 与 `estimated`。没有照片的原创只验造型约束。
 - 已有静态头模时，先保留原件并确认可动对象。多张照片表情不同时，在拟合前确定[主表情](references/refinement.md#指定主表情)，在 `face` 清单的 `primary_view` 填入该 `fit` 相机名。留出图只作复核。有自然不对称证据时不要开启镜像。
 - `refine` 后按 `feature_progress` 和每个角度的 `features` 对照眉、眼、鼻、嘴。核对 `source_consistency.vector_conflicts`，分清同一几何上的误差、表情冲突、遮挡和取景偏差。复查眼角倾斜、睑缘包覆、鼻翼转折与唇缝，需要核对眼神时用 `portrait --iris` 单独量虹膜与眼角的相对位移，再看原图。不得用平均值代替局部验收或把投影误差换算成身份相似率。
+- 用户要逐像素临摹、五官细节或量化相似度时，在几何复核后按[原图复拍与表情](references/photo.md)运行 `photo --run 拟合目录 --panels --output 新目录`。不需要原照片段时省略 `--panels`。用 `portrait` 的 468 点误差、原图像素差及外眼角归一化误差检查形状，用 `photo` 单列颜色和已标注轮廓。明确区域、机位、是否参与过拟合，严禁将颜色吻合度当作身份或全角度还原率。
+- 调材质前保存可换灯主模型。仅在需要匹配特定镜头时用 `photo --fit-material 网格名` 生成副本，复核其他角度的退步项。遇到不同口型或下颌姿势时，独立制作同拓扑表情稿，用 `expression` 连接主件和跟随件。保留中性形态，不按相机自动切换。
 
 ## 网格和保护项
 

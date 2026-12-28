@@ -66,6 +66,10 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 | 同一比例下的正面、侧面和背面 | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | 人脸拟合后的整头和全身视图 | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | 单个连通壳体内的自相交、退化三角面和折叠四边面 | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| 按原照像素复核固定机位的颜色和轮廓 | `photo --run runs/face --panels --output runs/pixels` |
+| 在拓扑对应的部件间联动同一表情 | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[原照复核与表情指南](.agents/skills/loopwright/references/photo.md) · `--panels` 生成的对照图含原照片段，请勿公开。可在已标定的机位用 `photo --fit-material Head` 另存材质校准副本。RGB 吻合度只衡量该机位的颜色，形状和其他角度需单独复核。
 
 请在 `--include` 后填写模型中实际的网格名称。不同部件之间的穿插需要目视检查。投影误差只能衡量图像平面上的对齐程度，无法证明三维形体完全一致。
 

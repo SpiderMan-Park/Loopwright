@@ -66,6 +66,10 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 | Виды спереди, сбоку и сзади в одном масштабе | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Виды головы и тела после подгонки лица | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Самопересечения внутри каждой связной оболочки сетки, вырожденные треугольники и перегнутые четырёхугольники | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Попиксельное сравнение фото и рендера с калиброванной камеры | `photo --run runs/face --panels --output runs/pixels` |
+| Связать мимику нескольких сеток с совпадающей топологией | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Руководство по проверке фото и мимики](.agents/skills/loopwright/references/photo.md) · `--panels` включает фрагменты исходных фотографий. Храните их конфиденциально. Для откалиброванного ракурса `photo --fit-material Head` сохраняет отдельную копию с настроенным материалом. Совпадение RGB оценивает цвет в этом ракурсе. Проверьте геометрию и другие ракурсы отдельно.
 
 После `--include` укажите фактические имена сеток. Визуально проверьте, не пересекаются ли отдельные детали. Ошибки проекции показывают степень совпадения в плоскости изображения и не позволяют подтвердить точное сходство в 3D.
 

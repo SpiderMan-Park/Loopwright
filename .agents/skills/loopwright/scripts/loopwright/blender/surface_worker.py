@@ -212,10 +212,11 @@ def main(request):
                 unit_scale=unit, objects=rows)
 
 
-path = Path(sys.argv[sys.argv.index("--")+1])
-try:
-    result = main(json.loads(path.read_text(encoding="utf-8")))
-    (path.parent/"surfaces.json").write_text(json.dumps(result,allow_nan=False),encoding="utf-8")
-except ValueError as exc:
-    (path.parent/"error.txt").write_text(str(exc),encoding="utf-8")
-    raise
+if __name__ == "__main__":
+    path = Path(sys.argv[sys.argv.index("--")+1])
+    try:
+        result = main(json.loads(path.read_text(encoding="utf-8")))
+        (path.parent/"surfaces.json").write_text(json.dumps(result,allow_nan=False),encoding="utf-8")
+    except ValueError as exc:
+        (path.parent/"error.txt").write_text(str(exc),encoding="utf-8")
+        raise

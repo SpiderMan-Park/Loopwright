@@ -66,6 +66,10 @@ Open `result.json` in the run directory. Check `output`, the rendered `views` an
 | Front, side and back at a consistent scale | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Head and body views after face fitting | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Intersections within each connected shell, collapsed triangles and folded quads | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Compare original and rendered pixels in calibrated views | `photo --run runs/face --panels --output runs/pixels` |
+| Link the same expression across meshes with matching topology | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Photo and expression guide](.agents/skills/loopwright/references/photo.md) · `--panels` includes original image crops. Keep them private. Use `photo --fit-material Head` with a calibrated view to create a separate appearance study. RGB agreement measures colour in that view. Check geometry and other angles independently.
 
 Use actual mesh names after `--include`. Check overlaps between separate parts visually. Projection errors measure alignment in the image plane and cannot establish an exact 3D likeness.
 

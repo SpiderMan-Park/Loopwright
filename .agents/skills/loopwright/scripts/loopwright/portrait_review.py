@@ -89,6 +89,50 @@ def _stats(values):
                 p90_mm=round(float(np.quantile(values, .90)), 6), max_mm=round(float(np.max(values)), 6))
 
 
+def _landmark_stats(distances, source, pixels_per_m):
+    """Keep the source scale and use both axes of its outer-eye span, even on tilted faces."""
+    import numpy as np
+    i, j = LENGTHS["outer_eye_span"]
+    span_px = float(np.linalg.norm(source[i] - source[j]))
+    span_mm = span_px * 1000. / pixels_per_m
+    mean_px = float(np.mean(distances)) * pixels_per_m / 1000.
+    if not np.isfinite(distances).all() or not math.isfinite(span_mm) or not math.isfinite(mean_px):
+        raise ValueError("Non-finite landmark projection")
+
+    def count_within(limit_mm):
+        # Keep equality inclusive despite cancellation at the camera centre.
+        return int(np.count_nonzero(distances <= limit_mm + 1e-10))
+
+    stats = _stats(distances)
+    stats.update(mean_source_px=round(mean_px, 6), median_mm=round(float(np.median(distances)), 6),
+                 max_point=int(np.argmax(distances)), within_one_mm=count_within(1.),
+                 outer_eye_span_mm=round(span_mm, 6), nme_measured=span_px >= 1.)
+    if stats["nme_measured"]:
+        stats.update(normalized_mean_error_percent=round(100. * mean_px / span_px, 6),
+                     within_one_percent_of_outer_eye_span=count_within(.01 * span_mm))
+    else:
+        stats.update(normalized_mean_error_percent=None, within_one_percent_of_outer_eye_span=None,
+                     nme_issue="Source outer eye corners are less than one pixel apart")
+    return stats
+
+
+def _landmarks_by_role(views):
+    """Report equally weighted measured views separately for fitting and independent checks."""
+    result = {}
+    for role in ("fit", "check"):
+        rows = {key: row for key, row in views.items() if row["role"] == role}
+        measured = {key: row["all_landmarks"] for key, row in rows.items() if row["measured"]}
+        normalized = [s["normalized_mean_error_percent"] for s in measured.values() if s["nme_measured"]]
+        result[role] = dict(
+            views=len(rows), measured_views=len(measured), normalized_views=len(normalized),
+            unmeasured_views=[key for key, row in rows.items() if not row["measured"]],
+            nme_unmeasured_views=[key for key, s in measured.items() if not s["nme_measured"]],
+            mean_mm=round(sum(s["mean_mm"] for s in measured.values()) / len(measured), 6) if measured else None,
+            normalized_mean_error_percent=round(sum(normalized) / len(normalized), 6) if normalized else None,
+        )
+    return result
+
+
 def _view(view, cam, marks, cfg, render_sha):
     import numpy as np
     from .correspondence import observe
@@ -102,17 +146,20 @@ def _view(view, cam, marks, cfg, render_sha):
         row["issue"] = "Missing render landmarks"
         return row
     measured = np.asarray(marks["measured_px"], float)
-    if measured.shape != (468, 2):
+    if measured.shape != (468, 2) or not np.isfinite(measured).all():
         raise ValueError("Expected 468 measured landmarks")
+    if not all(type(value) in (int, float) and math.isfinite(value) and value > 0
+               for value in (view["pixels_per_m"], cam["size"], cam["span"])):
+        raise ValueError("Expected positive source and render scales")
     original, residual, observed = observe(view, cam, source, measured)
     distances = np.linalg.norm(residual, axis=1) * 1000
+    all_landmarks = _landmark_stats(distances, source, view["pixels_per_m"])
     regions = {k:_stats(distances[ids]) for k, ids in REGIONS.items()}
     target = (source-view["centre"]) / view["pixels_per_m"]
     lengths = {}
     for name, (i,j) in LENGTHS.items():
         a, b = [float(np.linalg.norm(points[i]-points[j]))*1000 for points in (target, observed)]
         lengths[name] = dict(source_mm=round(a, 6), model_mm=round(b, 6), delta_mm=round(b-a, 6))
-    all_landmarks = _stats(distances)
     features = original["features"]
     row.update(all_landmarks=all_landmarks, regions=regions, lengths=lengths,
                primary=view["camera"] == cfg.get("primary_view"),
@@ -213,10 +260,14 @@ def _review(a):
                   thresholds=dict(mean_mm=cfg["mean_mm"], region_mm=cfg["region_mm"]),
                   original_scores={key:selected[key] for key in ("fit","check")}, orthographic=proofs,
                   region_indices=REGIONS, length_indices=LENGTHS, views=views,
+                  landmarks_by_role=_landmarks_by_role(views),
                   over_threshold_views=over, unmeasured_views=unavailable, missing_check=missing_check,
                   manual_review=["hair", "ears", "back_of_head", "identity"],
                   scope="Subject left/right. Projected lengths in mm, delta = model minus source. "
-                        "Vector errors include both size and direction. Each view is also checked independently.")
+                        "Vector errors include both size and direction. Each view is also checked independently. "
+                        "All 468 points have equal weight, max_point is zero-based. NME is mean projected error "
+                        "as a percentage of the source outer eye span. Rotation foreshortens this span. "
+                        "Role means include only measured views. No identity score or 3D distance is implied.")
     if iris is not None:
         report["iris"] = iris
     out.mkdir(parents=True, exist_ok=False)

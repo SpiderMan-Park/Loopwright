@@ -66,6 +66,10 @@ Ouvrez `result.json` dans le dossier de l’exécution. Examinez la sortie dans 
 | Vues de face, de profil et de dos à la même échelle | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Vues de la tête et du corps après ajustement du visage | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Intersections au sein de chaque composante connexe du maillage, triangles dégénérés et quadrilatères repliés | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Comparer les pixels de la photo et du rendu à caméra calibrée | `photo --run runs/face --panels --output runs/pixels` |
+| Lier une expression sur des maillages de même topologie | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Guide des photos et expressions](.agents/skills/loopwright/references/photo.md) · `--panels` inclut des extraits des photos originales. Gardez-les confidentiels. Pour une vue calibrée, `photo --fit-material Head` enregistre une copie avec un matériau ajusté. La concordance RVB mesure les couleurs de cette vue. Vérifiez séparément la géométrie et les autres angles.
 
 Indiquez les noms réels des maillages après `--include`. Vérifiez visuellement les chevauchements entre les éléments distincts. Les erreurs de projection mesurent l’alignement dans le plan de l’image et ne permettent pas d’établir une ressemblance exacte en 3D.
 

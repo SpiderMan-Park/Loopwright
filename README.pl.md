@@ -66,6 +66,10 @@ Otwórz plik `result.json` w katalogu danego uruchomienia. Sprawdź wynik w polu
 | Widoki z przodu, z boku i z tyłu w tej samej skali | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Widoki głowy i całej postaci po dopasowaniu twarzy | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Samoprzecięcia w obrębie każdej spójnej powłoki siatki, zdegenerowane trójkąty i załamane czworokąty | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Porównanie pikseli zdjęcia i renderu ze skalibrowanej kamery | `photo --run runs/face --panels --output runs/pixels` |
+| Powiązanie mimiki na siatkach o zgodnej topologii | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Poradnik dotyczący zdjęć i mimiki](.agents/skills/loopwright/references/photo.md) · `--panels` zawiera fragmenty oryginalnych zdjęć. Zachowaj ich prywatność. Dla skalibrowanego widoku `photo --fit-material Head` zapisuje osobną kopię z dopasowanym materiałem. Zgodność RGB mierzy kolor w danym ujęciu. Geometrię i inne kąty sprawdzaj oddzielnie.
 
 Po `--include` podaj rzeczywiste nazwy siatek. Sprawdź wizualnie, czy oddzielne części nie przenikają się nawzajem. Błędy rzutowania mierzą zgodność na płaszczyźnie obrazu i nie pozwalają potwierdzić dokładnego podobieństwa w 3D.
 

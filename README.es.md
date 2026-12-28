@@ -66,6 +66,10 @@ Abre `result.json` en el directorio de la ejecución. Comprueba la salida en `ou
 | Vistas de frente, de perfil y de espaldas a la misma escala | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | Vistas de la cabeza y el cuerpo tras ajustar el rostro | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | Intersecciones dentro de cada componente conexo de la malla, triángulos degenerados y cuadriláteros plegados | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| Comparar píxeles de la foto original y el render con la cámara calibrada | `photo --run runs/face --panels --output runs/pixels` |
+| Vincular una expresión entre mallas con topología coincidente | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[Guía de fotos y expresiones](.agents/skills/loopwright/references/photo.md) · `--panels` incluye recortes de las fotos originales. Mantenlos en privado. Con una cámara calibrada, `photo --fit-material Head` guarda una copia con el material ajustado. La coincidencia RGB mide el color en esa vista. Revisa la geometría y los demás ángulos por separado.
 
 Indica los nombres reales de las mallas después de `--include`. Comprueba visualmente los solapamientos entre piezas independientes. Los errores de proyección miden la alineación en el plano de la imagen y no bastan para demostrar un parecido exacto en 3D.
 

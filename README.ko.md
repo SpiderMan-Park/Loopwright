@@ -66,6 +66,10 @@ python .agents/skills/loopwright/scripts/rt.py progress --run runs/traveler
 | 같은 축척으로 렌더링한 정면도, 측면도, 후면도 | `inspect-ortho MODEL.blend --portable --output runs/views` |
 | 얼굴을 맞춘 뒤의 머리와 전신 뷰 | `portrait --run runs/face --include Head Eyes Hair --output runs/portrait` |
 | 연결된 각 메시 셸 내부의 자기 교차, 퇴화한 삼각형, 접힌 사각형 | `inspect-surfaces MODEL.blend --output runs/surfaces` |
+| 보정한 카메라로 원본 사진과 렌더링을 픽셀 단위로 비교 | `photo --run runs/face --panels --output runs/pixels` |
+| 토폴로지가 일치하는 메시들의 표정 연동 | `expression neutral.blend --pose posed.blend --include Head Beard --output runs/pose` |
+
+[사진 검토와 표정 가이드](.agents/skills/loopwright/references/photo.md) · `--panels`로 만든 비교 이미지에는 원본 사진 일부가 포함되므로 비공개로 보관하세요. 카메라 보정 후 `photo --fit-material Head`로 재질을 조정한 사본을 저장할 수 있습니다. RGB 일치도는 해당 시점의 색상을 측정합니다. 형상과 다른 각도는 따로 확인하세요.
 
 `--include` 뒤에는 실제 메시 이름을 입력하세요. 서로 다른 부위가 겹치는지는 눈으로 직접 확인해야 합니다. 투영 오차는 이미지 평면에서 얼마나 잘 맞는지를 나타내며, 이 값만으로는 3D 형상이 원본과 정확히 일치하는지 판단할 수 없습니다.
 

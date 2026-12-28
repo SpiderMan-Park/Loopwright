@@ -15,7 +15,7 @@ from .instructions import INSTRUCTIONS
 from .store import RunStore, locked
 from .blender.command_catalog import REGISTRY
 from .workflow import parse_object
-from . import automation, ortho, refine, comparison, calibration, retention, occlusion, orthocheck, portrait_review, surface_review
+from . import automation, ortho, refine, comparison, calibration, retention, occlusion, orthocheck, portrait_review, surface_review, photo, expression
 
 
 def _q(p):
@@ -40,6 +40,8 @@ def parser(prog):
     orthocheck.commands(subs)
     portrait_review.commands(subs)
     surface_review.commands(subs)
+    photo.commands(subs)
+    expression.commands(subs)
     comparison.commands(subs)
     calibration.commands(subs)
     subs.add_parser("doctor",help="Check local dependencies").add_argument("--json",action="store_true")
@@ -193,6 +195,10 @@ def main(argv=None, prog="rt"):
             sys.exit(calibration.execute(a))
         if a.cmd=="compare":
             sys.exit(comparison.execute(a))
+        if a.cmd=="photo":
+            sys.exit(photo.execute(a))
+        if a.cmd=="expression":
+            sys.exit(expression.execute(a))
         if a.cmd=="inspect-surfaces":
             sys.exit(surface_review.execute(a))
         if a.cmd=="portrait":
